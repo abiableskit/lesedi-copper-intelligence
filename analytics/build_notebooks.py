@@ -72,7 +72,7 @@ save(fig, "mining_variance_drivers");
 display(yearly.round(0))"""),
     code("""y24, y25 = yearly.loc[2024], yearly.loc[2025]
 display(Markdown(f'''**Findings**
-- Copper output fell from **{y24.copper_t:,.0f} t** in 2024 to **{y25.copper_t:,.0f} t** in 2025 ({(y25.copper_t / y24.copper_t - 1):+.1%}).
+- Copper output {'rose' if y25.copper_t > y24.copper_t else 'fell'} from **{y24.copper_t:,.0f} t** in 2024 to **{y25.copper_t:,.0f} t** in 2025 ({(y25.copper_t / y24.copper_t - 1):+.1%}).
 - In H2 2025 copper was **{-(effects.sum()):,.0f} t** below budget. **Ore grade** was the biggest driver (**{effects.grade_effect_t:+,.0f} t**),
   ahead of tonnes milled ({effects.volume_effect_t:+,.0f} t) and recovery ({effects.recovery_effect_t:+,.0f} t).
   The mine moved into a lower-grade zone: the main problem is the orebody, not the plant or the fleet.
@@ -168,6 +168,8 @@ sav = m.savings_estimate(pick["caught"] * 12 / months, bd["cost_bwp"].mean(), pl
                          bd["downtime_hours"].mean(), planned["downtime_hours"].mean() * 1.5, tph)
 nn, lr = "Neural network (MLP)", "Logistic regression (baseline)"
 s0 = summary.iloc[0]
+lo, hi = summary.mean_roc_auc.min(), summary.mean_roc_auc.max()
+auc_range = f"all about {hi:.2f}" if round(lo, 2) == round(hi, 2) else f"{lo:.2f}–{hi:.2f}"
 nn_note = (f"The **neural network** caught {others[nn]:.0%} on the test period, slightly more than the chosen model, but "
            "cross-validation did not favour it and the gap is within the fold-to-fold variation. Switching to it now, after "
            "seeing the test results, would overstate how well it will do in future."
@@ -175,7 +177,7 @@ nn_note = (f"The **neural network** caught {others[nn]:.0%} on the test period, 
            f"The **neural network** caught {others[nn]:.0%} on the test period.")
 display(Markdown(f'''**Findings**
 - **Cross-validation chose {chosen.lower()}** (average precision {s0.mean_avg_precision:.2f} ± {s0.std_avg_precision:.2f} across folds).
-  On ROC AUC alone the models are almost tied ({summary.mean_roc_auc.min():.2f}–{summary.mean_roc_auc.max():.2f}): AUC scores the whole ranking,
+  On ROC AUC alone the models are almost tied ({auc_range}): AUC scores the whole ranking,
   while the planner only acts on the top of it, which is why average precision separates them.
 - On the unseen test period, trucks in the top risk decile break down **{lift.breakdown_rate.iloc[-1]:.0%}** of the time in the next week, against **{lift.breakdown_rate.iloc[:9].mean():.0%}** for the rest.
 - Inspecting the **3 highest-risk trucks a day** would have caught **{pick["catch_rate"]:.0%} of breakdowns at least 2 days early**
@@ -274,7 +276,7 @@ ax.set_title("Daily diesel use: 30-day forecast (Holt-Winters, weekly pattern)")
 save(fig, "fuel_forecast");"""),
     code("""display(Markdown(f'''**Findings**
 - During the disruption, supplier lead times rose from about **{normal.lead_time_days.mean():.1f} days to {disr.lead_time_days.mean():.1f} days**
-  and deliveries arrived part-filled. Stock fell to **{low.days_of_cover:.1f} days of cover** on {low.date:%d %B %Y}, below the 7-day policy.
+  and deliveries arrived part-filled. Stock fell to **{low.days_of_cover:.1f} days of cover** on {low.date:%d %B %Y}{', below the 7-day policy' if low.days_of_cover < 7 else ', close to the 7-day minimum policy'}.
 - On paper the current reorder point ({current:,} L, **{current / d_mean:.0f} days** of use) was enough: even with disruption
   lead times the textbook formula needs only {rop_stress:,.0f} L. Stock still ran low because tankers arrived only
   **{fill_rate:.0%} full** on average. The formula assumes full deliveries; allowing for part-filled tankers it needs **{rop_stress_fill:,.0f} L**
@@ -391,12 +393,25 @@ display(yr.round(1).rename(columns=lambda c: c.replace("_bwp", " (P M)")))
 costs = query(con, "select cost_centre, sum(amount_bwp) / 1e6 as p_million from finance.fct_costs_monthly group by 1 order by 2 desc")
 display(costs.round(1))"""),
     code("""c1 = uc.groupby(uc["month"].dt.year)[["c1_usd_per_lb", "copper_price_usd_per_lb"]].mean()
+move = lambda a, b, up="rose", down="fell": up if b > a else down
+e0, e1 = yr.ebitda_bwp.iloc[0], yr.ebitda_bwp.iloc[1]
+m0, m1 = yr["margin %"].iloc[0], yr["margin %"].iloc[1]
+p0, p1 = c1.copper_price_usd_per_lb.iloc[0], c1.copper_price_usd_per_lb.iloc[1]
+k0, k1 = c1.c1_usd_per_lb.iloc[0], c1.c1_usd_per_lb.iloc[1]
+drivers = []
+if p1 < p0:
+    drivers.append(f"the **copper price** fell from ${p0:.2f}/lb to ${p1:.2f}/lb")
+if k1 > k0:
+    drivers.append(f"**C1 cost** rose from ${k0:.2f} to ${k1:.2f}/lb as lower-grade ore spread the same costs over fewer pounds")
+why = ("Behind the change: " + " and ".join(drivers) + "." if drivers else
+       f"The copper price averaged ${p0:.2f}/lb then ${p1:.2f}/lb, and C1 cost ${k0:.2f} then ${k1:.2f}/lb.")
+top2 = costs["cost_centre"].head(2).str.title().tolist()
 display(Markdown(f'''**Findings**
-- EBITDA fell from **P{yr.ebitda_bwp.iloc[0]:,.0f}M** (2024) to **P{yr.ebitda_bwp.iloc[1]:,.0f}M** (2025); the margin dropped from
-  **{yr["margin %"].iloc[0]:.0f}% to {yr["margin %"].iloc[1]:.0f}%**.
-- Two forces squeezed it at once: the **copper price** averaged ${c1.copper_price_usd_per_lb.iloc[0]:.2f}/lb in 2024 and ${c1.copper_price_usd_per_lb.iloc[1]:.2f}/lb in 2025,
-  and **C1 cost** rose from ${c1.c1_usd_per_lb.iloc[0]:.2f} to ${c1.c1_usd_per_lb.iloc[1]:.2f}/lb because lower-grade ore spreads the same costs over fewer pounds.
-- **Processing** and **labour** are the largest cost centres, ahead of mining and diesel.'''))"""),
+- EBITDA {move(e0, e1)} from **P{e0:,.0f}M** (2024) to **P{e1:,.0f}M** (2025); the margin {move(m0, m1, "improved", "narrowed")} from
+  **{m0:.0f}% to {m1:.0f}%**.
+- {why}
+- C1 cash cost stays well below the copper price, so the mine remains comfortably profitable; the gap between them is the margin to protect.
+- **{top2[0]}** and **{top2[1].lower()}** are the largest cost centres.'''))"""),
     md("## 2. Which risks matter most?\nA sensitivity (tornado) analysis on the H2 2025 run-rate, annualised: each driver moves by a "
        "realistic amount while the others stay fixed."),
     code("""from analytics.operations import sensitivity, simulate_copper_prices, cash_forecast, breakeven_price
@@ -414,12 +429,17 @@ labels = tornado["driver"].map(names)
 ax.barh(labels, tornado["up"] / 1e6, color=GOOD); ax.barh(labels, tornado["down"] / 1e6, color=ACCENT)
 ax.axvline(0, color="black", lw=.8); ax.set_title("Change in annual EBITDA (P million)")
 save(fig, "finance_sensitivity");"""),
-    md("## 3. Six-month cash outlook\nA Monte Carlo simulation: 5,000 copper-price paths (volatility measured from the last "
-       "two years of prices), with output and costs at the H2 2025 run-rate. The result is a range, not a single guess."),
+    md("## 3. Six-month cash outlook\nA Monte Carlo simulation of 5,000 scenarios. Each combines a copper-price path (volatility measured "
+       "from the last two years of prices) with month-to-month variation in copper output and operating costs (measured from H2 2025). "
+       "The result is a range, not a single guess."),
     code("""mkt = query(con, "select * from staging.stg_market_daily order by date")
 vol = float(np.log(mkt["lme_copper_usd_per_t"]).diff().std() * np.sqrt(365))
 paths = simulate_copper_prices(mkt["lme_copper_usd_per_t"].iloc[-1], vol, 6, 5000, seed=7)
-fc = cash_forecast(paths, base["payable_t"] / 12, base["usd_bwp"], base["tc_rc_usd"] / 12, base["costs_bwp"] / 12)
+# month-to-month variation in output and costs, measured from H2 2025
+out_sd = float((h2["payable_copper_t"] / h2["payable_copper_t"].mean()).std())
+cost_sd = float(query(con, "select sum(amount_bwp) as c from finance.fct_costs_monthly where month >= '2025-07-01' group by month")["c"].pipe(lambda c: (c / c.mean()).std()))
+fc = cash_forecast(paths, base["payable_t"] / 12, base["usd_bwp"], base["tc_rc_usd"] / 12, base["costs_bwp"] / 12,
+                   output_sd=out_sd, cost_sd=cost_sd, seed=7)
 fc.index = pd.period_range("2026-01", periods=6, freq="M").strftime("%b %Y")
 fig, ax = plt.subplots(figsize=(9, 3.6))
 ax.fill_between(fc.index, fc["p10"] / 1e6, fc["p90"] / 1e6, color=PRIMARY, alpha=.2, label="P10–P90 range")

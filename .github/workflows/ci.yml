@@ -7,11 +7,15 @@ on:
 jobs:
   platform:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.14"]   # 3.14 is what the live Streamlit app runs
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
       - run: pip install -r requirements-dev.txt
       - name: Unit and integration tests
         run: pytest -v
@@ -19,3 +23,5 @@ jobs:
         run: python -m pipeline.run all
       - name: Re-run is idempotent (no telemetry file loaded twice)
         run: python -m pipeline.run ingest
+      - name: README figures still match the data
+        run: python -m pipeline.key_numbers --check

@@ -224,3 +224,11 @@ def test_roc_points_span_zero_to_one():
     t = pd.DataFrame({m.LABEL: [0, 0, 1, 1]})
     pts = m.roc_points(t, pd.Series([0.1, 0.4, 0.35, 0.8]))
     assert pts["fpr"].iloc[0] == 0 and pts["tpr"].iloc[-1] == 1
+
+
+def test_cash_forecast_output_and_cost_uncertainty_widen_the_range():
+    paths = ops.simulate_copper_prices(9_000, 0.2, 6, 4_000, seed=3)
+    narrow = ops.cash_forecast(paths, 5_000, 13.5, 2e6, 200e6)
+    wide = ops.cash_forecast(paths, 5_000, 13.5, 2e6, 200e6, output_sd=0.08, cost_sd=0.05, seed=1)
+    assert ((wide["p90"] - wide["p10"]) > (narrow["p90"] - narrow["p10"])).all()
+    assert wide["p50"].values == pytest.approx(narrow["p50"].values, rel=0.05)

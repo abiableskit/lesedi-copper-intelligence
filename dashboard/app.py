@@ -19,6 +19,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pipeline import config  # noqa: E402
+from analytics import maintenance as m  # noqa: E402
 
 st.set_page_config(page_title="Lesedi Copper · Control Tower", page_icon="⛏️", layout="wide")
 COPPER, BLUE, RED, GREEN = "#b87333", "#1f5f8b", "#d9622b", "#2e8b57"
@@ -57,6 +58,17 @@ def ensure_warehouse() -> None:
     from pipeline.run import task_generate, task_ingest, task_transform
     for step in (task_generate, task_ingest, task_transform):
         step()
+
+
+@st.cache_resource(show_spinner=False)
+def breakdown_model():
+    """Train the predictive-maintenance model once per server on every day whose 7-day outcome is known."""
+    feats = load("mining.feat_truck_health_daily")
+    known = feats[pd.to_datetime(feats["date"]) <= pd.to_datetime(feats["date"]).max() - pd.Timedelta(days=7)]
+    known = known.dropna(subset=m.FEATURES).sort_values(["date", "truck_id"])
+    model = m.make_models()["Gradient boosting"]
+    model.fit(known[m.FEATURES], known[m.LABEL])
+    return model
 
 
 if not warehouse_ready():
@@ -142,15 +154,16 @@ with mining:
 
     st.subheader("Truck health: highest predicted breakdown risk")
     feats = load("mining.feat_truck_health_daily")
-    latest = feats[feats["date"] == feats["date"].max()].copy()
-    # simple, transparent risk score for the live view: how far each truck's sensors sit above its own normal
-    latest["risk_score"] = (latest["vibration_delta"].clip(lower=0) / 2 + latest["engine_temp_delta"].clip(lower=0) / 4
-                            - latest["oil_pressure_delta"].clip(upper=0) / 40)
-    top = latest.sort_values("risk_score", ascending=False).head(8)
+    latest_day = feats["date"].max()
+    latest = feats[feats["date"] == latest_day].dropna(subset=m.FEATURES).copy()
+    latest["breakdown_risk_7d"] = breakdown_model().predict_proba(latest[m.FEATURES])[:, 1]
+    top = latest.sort_values("breakdown_risk_7d", ascending=False).head(8)
+    top = top.assign(breakdown_risk_7d=(top["breakdown_risk_7d"] * 100).round(0).astype(int).astype(str) + "%")
     st.dataframe(top[["truck_id", "model", "age_years", "hours_since_service", "vibration_delta", "engine_temp_delta",
-                      "oil_pressure_delta", "risk_score"]].round(2), hide_index=True, width="stretch")
-    st.caption(f"Latest day: {pd.to_datetime(feats['date'].max()):%d %b %Y}. The trained model and its evaluation are in "
-               "notebooks/01_mining_operations.ipynb.")
+                      "oil_pressure_delta", "breakdown_risk_7d"]].round(2), hide_index=True, width="stretch")
+    st.caption(f"{pd.to_datetime(latest_day):%d %b %Y}: risk of a breakdown in the next 7 days from the gradient-boosting model "
+               "chosen by cross-validation, trained on all days whose outcome is already known. The maintenance planner would "
+               "inspect the top 3. Model comparison and evaluation: notebooks/01_mining_operations.ipynb.")
 
 # ---------------------------------------------------------------- fuel
 with fuel:

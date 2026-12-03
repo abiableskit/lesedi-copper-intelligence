@@ -1,0 +1,18 @@
+{
+  "dbt_tests": "57",
+  "copper_change": "\u22126.1%",
+  "grade_effect_t": "\u22121,237",
+  "availability": "88.8%",
+  "chosen_model": "gradient boosting",
+  "catch_rate": "73%",
+  "alert_precision": "88%",
+  "baseline_catch_rate": "51%",
+  "min_days_of_cover": "9.7 days",
+  "fill_rate": "80% full",
+  "transporter_c_on_time": "73% on time",
+  "margin_change": "58% to 52%",
+  "c1_cost": "$1.92/lb",
+  "breakdown_jobs": "719",
+  "kit_before": "2%",
+  "kit_after": "32%"
+}

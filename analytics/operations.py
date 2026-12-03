@@ -107,10 +107,18 @@ def simulate_copper_prices(last_price: float, annual_vol: float, months: int, n_
 
 
 def cash_forecast(price_paths: np.ndarray, payable_t_month: float, usd_bwp: float, tc_rc_usd_month: float,
-                  costs_bwp_month: float, royalty_rate: float = 0.05) -> pd.DataFrame:
-    """Monthly EBITDA percentiles (P10/P50/P90) across simulated copper-price paths."""
-    gross = payable_t_month * price_paths * usd_bwp
-    e = gross - tc_rc_usd_month * usd_bwp - royalty_rate * gross - costs_bwp_month
+                  costs_bwp_month: float, royalty_rate: float = 0.05, output_sd: float = 0.0,
+                  cost_sd: float = 0.0, seed: int = 0) -> pd.DataFrame:
+    """Monthly EBITDA percentiles (P10/P50/P90) across simulated scenarios.
+
+    Each scenario follows one copper-price path; `output_sd` and `cost_sd` add month-to-month
+    uncertainty in copper produced and in operating costs (as a share, e.g. 0.05 = 5%).
+    """
+    rng = np.random.default_rng(seed)
+    output = payable_t_month * rng.normal(1, output_sd, price_paths.shape) if output_sd else payable_t_month
+    costs = costs_bwp_month * rng.normal(1, cost_sd, price_paths.shape) if cost_sd else costs_bwp_month
+    gross = output * price_paths * usd_bwp
+    e = gross - tc_rc_usd_month * usd_bwp - royalty_rate * gross - costs
     return pd.DataFrame({
         "p10": np.percentile(e, 10, axis=0), "p50": np.percentile(e, 50, axis=0), "p90": np.percentile(e, 90, axis=0),
         "prob_negative": (e < 0).mean(axis=0),

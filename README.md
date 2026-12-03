@@ -30,12 +30,28 @@ from a truck's engine vibration to the company's profit margin. Each analysis mo
 
 | Area | Finding | Recommendation |
 |---|---|---|
-| **Predictive maintenance** | Logistic regression, gradient boosting and a **neural network** were compared with walk-forward **cross-validation**. Their ROC AUCs were almost tied (~0.80), so the model was chosen on average precision (better for rare failures): **gradient boosting**. On 6 months it never saw, it would have caught **74% of breakdowns at least 2 days early** by flagging 3 trucks a day (75% of alerts real), vs 67% for the baseline. | Pilot a daily "top-3 risk" inspection list: worth an estimated **P10.8M a year** in repair costs and **9,000+ truck-hours** of downtime. |
-| **Production** | Copper fell 3.8% in 2025. Variance analysis shows **ore grade** was the main driver (−798 t in H2), not the plant or the fleet. | Re-phase the budget around planned mill shutdowns; review the mining sequence for higher-grade blocks. |
-| **Fuel** | During the March 2025 supply disruption, diesel fell to **6.7 days of cover**. The reorder point looked safe on paper, but tankers arrived only **75% full**. | Track delivery fill rate and make the reorder point dynamic (~850k L during shortages). |
-| **Logistics** | **Transporter C** is the cheapest per tonne but the least reliable (73% on time); per *on-time* tonne it is the **most expensive**. Monday and month-end departures add 1.4 to 1.6 hours at the border. | Add on-time penalties to C's contract; avoid Monday and month-end departures. |
-| **Finance** | EBITDA margin fell from **58% to 46%** as the copper price dropped and C1 cost rose. Copper price risk is **9× larger** than diesel price risk. | Consider hedging part of 2026 production; focus cost work on grade and recovery. |
-| **Spare parts** | **Market basket analysis** of 504 breakdown repairs: parts cluster by repair type (lift up to 18; e.g. brake disc → pads + fluid). When a transmission seal job starts, a clutch pack (35-day lead time) is needed 60% of the time. | Pre-pack kits from the rules: jobs with everything first time rise from **1% to 35%**. Hold minimum stock of slow parts that common jobs depend on. |
+| **Predictive maintenance** | Logistic regression, gradient boosting and a **neural network** were compared with walk-forward **cross-validation**. Their ROC AUCs were almost tied (about 0.82), so the model was chosen on average precision (better for rare failures): **gradient boosting**. On 6 months it never saw, it would have caught **73% of breakdowns at least 2 days early** by flagging 3 trucks a day (88% of alerts real), against 51% for the baseline. | Pilot a daily "top-3 risk" inspection list: worth an estimated **P14.5M a year** in repair costs and about **18,000 truck-hours** of downtime. |
+| **Production** | Copper output changed **−6.1%** in 2025. Variance analysis shows **ore grade** was the main driver (**−1,237** t in H2), not the plant or the fleet, which ran at **88.8%** physical availability. | Re-phase the budget around planned mill shutdowns; review the mining sequence for higher-grade blocks. |
+| **Fuel** | During the March 2025 supply disruption, diesel fell to **9.7 days** of cover, close to the 7-day minimum. The reorder point looked safe on paper, but tankers arrived only **80% full**. | Track delivery fill rate and make the reorder point dynamic (~790k L during shortages). |
+| **Logistics** | **Transporter C** is the cheapest per tonne but the least reliable (**73% on time**); per *on-time* tonne it is the **most expensive**. Monday and month-end departures add 1.3 to 1.8 hours at the border. | Add on-time penalties to C's contract; avoid Monday and month-end departures. |
+| **Finance** | EBITDA margin narrowed from **58% to 52%** as the copper price eased (US$4.69 to US$4.26/lb) and lower-grade ore raised C1 cost (average **$1.92/lb**). Copper price risk is **15× larger** than diesel price risk. | Consider hedging part of 2026 production; focus cost work on grade and recovery. |
+| **Spare parts** | **Market basket analysis** of **719** breakdown repairs: parts cluster by repair type (lift up to 12; e.g. brake seals → pads + fluid). When a transmission-solenoid job starts, a clutch pack (35-day lead time) is needed 70% of the time. | Pre-pack kits from the rules: jobs with everything first time rise from **2%** to **32%**. Hold minimum stock of slow parts that common jobs depend on. |
+
+## Limitations
+
+This is a portfolio project, so be clear about what it does and does not show:
+
+- **The data is simulated.** I wrote the simulator, so some patterns the analysis "finds" (the grade decline, Transporter C's
+  unreliability, the diesel disruption, the sensor warning signs before failures) were designed in. The project demonstrates the
+  *methods* end to end; it does not make claims about any real mine.
+- **Real sensor data is messier.** Breakdowns here are preceded by a clean rise in vibration and temperature in about 80% of cases.
+  Real telemetry has more noise, missing data and failure modes without warning, so real models usually score lower.
+- **Finance is simplified:** one sales invoice per month, no capital spending, tax or by-product credits, and fixed contract terms
+  for treatment and refining charges. The cash outlook varies copper price, output and costs, but not the exchange rate.
+- **Costs and prices are calibrated to be realistic**, not to match a specific company: C1 cash cost of about $1.92/lb and copper
+  prices of US$4.26 to US$4.69/lb are in line with mid-tier copper producers.
+- **The headline figures are checked automatically:** `python -m pipeline.key_numbers --check` recomputes them and fails CI if this
+  README quotes a number that no longer matches the data.
 
 ## Architecture
 

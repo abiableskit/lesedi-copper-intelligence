@@ -129,7 +129,7 @@ def simulate_fleet(rng: np.random.Generator, days: list[date], n_trucks: int):
 
             # a fault starts developing with a hazard that grows with age and time since service
             if countdown is None:
-                hazard = 0.0085 * (1 + 0.12 * age) * (1 + hours_since_service / 450)
+                hazard = 0.0140 * (1 + 0.12 * age) * (1 + hours_since_service / 450)
                 if rng.random() < hazard:
                     sudden = rng.random() < 0.2  # some failures give no warning
                     lead = int(rng.integers(0, 2)) if sudden else int(rng.integers(5, 15))
@@ -139,20 +139,20 @@ def simulate_fleet(rng: np.random.Generator, days: list[date], n_trucks: int):
             hours = float(np.clip(rng.normal(18.6, 1.4), 12, 22))
             service_today = hours_since_service >= SERVICE_INTERVAL_H
             if service_today:
-                hours = max(0.0, hours - 10)
+                hours = max(0.0, hours - 16)
                 wo_seq += 1
                 opened = pd.Timestamp(d) + pd.Timedelta(hours=float(rng.uniform(6, 9)))
                 work_orders.append({"wo_id": f"WO-{wo_seq:06d}", "truck_id": t["truck_id"], "type": "planned",
                                     "component": "service", "opened_at": opened,
-                                    "closed_at": opened + pd.Timedelta(hours=10),
-                                    "downtime_hours": 10.0,
+                                    "closed_at": opened + pd.Timedelta(hours=16),
+                                    "downtime_hours": 16.0,
                                     "cost_bwp": round(PLANNED_SERVICE_COST * float(rng.lognormal(0, 0.12)), 2)})
                 hours_since_service = 0.0
 
             temp = 87 + 0.35 * age + 7.5 * degradation + rng.normal(0, 1.6)
             vib = 4.1 + 0.18 * age + 7.0 * degradation + rng.normal(0, 0.55)
             oil = 385 - 2.5 * age - 70 * degradation + rng.normal(0, 11)
-            loads = int(round(hours * rng.normal(0.70, 0.04)))
+            loads = int(round(hours * rng.normal(0.75, 0.04)))
             tonnes = round(loads * t["payload_t"] * float(np.clip(rng.normal(0.95, 0.03), 0.85, 1.02)), 1)
             fuel = round(hours * (61 + 0.6 * age + 9 * degradation) * float(rng.normal(1, 0.04)), 1)
             telemetry.append({"date": d, "truck_id": t["truck_id"], "status": "operating", "operating_hours": round(hours, 2),
@@ -164,7 +164,7 @@ def simulate_fleet(rng: np.random.Generator, days: list[date], n_trucks: int):
             if countdown is not None:
                 if countdown <= 0:
                     component = comp_names[rng.choice(len(comp_names), p=comp_p)]
-                    downtime = float(np.clip(rng.lognormal(math.log(52), 0.6), 8, 300))
+                    downtime = float(np.clip(rng.lognormal(math.log(80), 0.6), 8, 360))
                     wo_seq += 1
                     opened = pd.Timestamp(d) + pd.Timedelta(hours=float(rng.uniform(8, 22)))
                     work_orders.append({"wo_id": f"WO-{wo_seq:06d}", "truck_id": t["truck_id"], "type": "breakdown",
@@ -325,9 +325,15 @@ def simulate_logistics(rng: np.random.Generator, days: list[date], production: p
 # ---------------------------------------------------------------- market + finance
 def simulate_market(rng: np.random.Generator, days: list[date]):
     n = len(days)
-    # copper price: geometric Brownian motion with a mild upward drift
-    shocks = rng.normal(0.10 / 365, 0.19 / math.sqrt(365), n)
-    copper = 8_450 * np.exp(np.cumsum(shocks))
+    # copper price: mean-reverting in log terms (Ornstein-Uhlenbeck) around ~US$9,800/t, so it moves like a
+    # commodity (volatile, but pulled back towards a long-run level) and stays in a realistic US$4/lb range
+    shocks = rng.normal(0, 0.18 / math.sqrt(365), n)
+    log_mu, kappa = math.log(9_800), 1.5 / 365
+    logp = np.empty(n)
+    logp[0] = math.log(8_450)
+    for i in range(1, n):
+        logp[i] = logp[i - 1] + kappa * (log_mu - logp[i - 1]) + shocks[i]
+    copper = np.exp(logp)
     fx = 13.55 + np.cumsum(rng.normal(0, 0.035, n))
     fx = np.clip(fx, 12.9, 14.4)
     return pd.DataFrame({"date": days, "lme_copper_usd_per_t": copper.round(1), "usd_bwp": fx.round(4)})
@@ -354,13 +360,13 @@ def simulate_finance(rng, days, telemetry, production, deliveries, work_orders, 
         moved = float(tel.loc[tel["month"] == m, "tonnes_hauled"].sum())
         milled = float(prod.loc[prod["month"] == m, "ore_milled_t"].sum())
         costs = {
-            "mining": moved * 30.0 * float(rng.normal(1, 0.03)),
-            "processing": milled * 182.0 * float(rng.normal(1, 0.03)),
+            "mining": moved * 44.0 * float(rng.normal(1, 0.03)),
+            "processing": milled * 270.0 * float(rng.normal(1, 0.03)),
             "fuel": float(fuel.loc[fuel["month"] == m, "cost"].sum()),
             "maintenance": float(wo.loc[wo["month"] == m, "cost_bwp"].sum()) + 3_900_000 * scale,
             "logistics": float(sh.loc[sh["month"] == m, "freight_cost_bwp"].sum()),
-            "labour": 44_000_000 * scale * (1.06 if m.year == 2025 else 1.0) * float(rng.normal(1, 0.01)),
-            "admin": 11_500_000 * scale * float(rng.normal(1, 0.04)),
+            "labour": 66_000_000 * scale * (1.06 if m.year == 2025 else 1.0) * float(rng.normal(1, 0.01)),
+            "admin": 17_000_000 * scale * float(rng.normal(1, 0.04)),
         }
         for centre, amount in costs.items():
             gl.append({"period": m.strftime("%Y-%m"), "cost_centre": labels[m.year][centre],
@@ -477,7 +483,8 @@ def generate(out: Path = DEFAULT_OUT, seed: int = SEED, n_days: int | None = Non
     production, targets = simulate_plant(rng, days, telemetry, n_trucks)
     deliveries, dispensing, dips = simulate_fuel(rng, days, telemetry, n_trucks)
     shipments = simulate_logistics(rng, days, production)
-    market = simulate_market(rng, days)
+    # own random stream: tuning the fleet or plant never changes the price path (and vice versa)
+    market = simulate_market(np.random.default_rng(seed + 202), days)
     gl, sales = simulate_finance(rng, days, telemetry, production, deliveries, work_orders, shipments, market, n_trucks)
 
     # --- fleet: one CSV per month; one month uses lowercase IDs and day-first dates
