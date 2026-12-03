@@ -2,7 +2,8 @@
 
     streamlit run dashboard/app.py
 
-Reads the dbt marts from the warehouse built by `python -m pipeline.run all`.
+Reads the dbt marts from the warehouse built by `python -m pipeline.run all`. If there is no warehouse
+(e.g. a fresh deployment on Streamlit Community Cloud), the app builds it on first start.
 """
 
 from __future__ import annotations
@@ -32,9 +33,35 @@ def load(table: str) -> pd.DataFrame:
         con.close()
 
 
-if not config.WAREHOUSE_PATH.exists():
-    st.error("No warehouse found. Run `python -m pipeline.run all` first.")
-    st.stop()
+def warehouse_ready() -> bool:
+    if not config.WAREHOUSE_PATH.exists():
+        return False
+    try:
+        con = duckdb.connect(str(config.WAREHOUSE_PATH), read_only=True)
+        try:
+            con.execute("select 1 from enterprise.mart_enterprise_kpis_monthly limit 1")
+            return True
+        finally:
+            con.close()
+    except duckdb.Error:
+        return False
+
+
+@st.cache_resource(show_spinner=False)
+def ensure_warehouse() -> None:
+    """On a fresh server (e.g. Streamlit Community Cloud) the data is not in the repo, so build it once:
+    simulate the source systems, ingest them, and run dbt with all its data tests. cache_resource makes
+    this happen once per server, even if several people open the app at the same moment."""
+    if warehouse_ready():
+        return
+    from pipeline.run import task_generate, task_ingest, task_transform
+    for step in (task_generate, task_ingest, task_transform):
+        step()
+
+
+if not warehouse_ready():
+    with st.spinner("First start: simulating the mine's systems and building the data warehouse (about 30 seconds)…"):
+        ensure_warehouse()
 
 kpi = load("enterprise.mart_enterprise_kpis_monthly")
 kpi["month"] = pd.to_datetime(kpi["month"])
