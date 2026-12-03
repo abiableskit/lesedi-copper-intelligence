@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+.DS_Store
+data/
+warehouse/target/
+warehouse/logs/
+warehouse/dbt_packages/
+logs/
+.user.yml

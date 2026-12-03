@@ -1,0 +1,15 @@
+source_label,cost_centre,c1_component
+Mining,mining,site
+MINING OPS,mining,site
+Processing,processing,site
+PROCESSING PLANT,processing,site
+Fuel & Lubricants,fuel,site
+DIESEL,fuel,site
+Maintenance,maintenance,site
+MAINTENANCE,maintenance,site
+Freight - Concentrate,logistics,freight
+CONC FREIGHT,logistics,freight
+Labour,labour,site
+PAYROLL,labour,site
+G&A,admin,site
+GENERAL & ADMIN,admin,site

@@ -1,0 +1,7 @@
+lesedi:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('LESEDI_WAREHOUSE', '../data/warehouse.duckdb') }}"
+      threads: 4

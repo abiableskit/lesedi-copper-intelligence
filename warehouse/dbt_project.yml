@@ -1,0 +1,27 @@
+name: lesedi
+version: "1.0.0"
+profile: lesedi
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  lesedi:
+    staging:
+      +schema: staging
+      +materialized: view
+    marts:
+      +materialized: table
+      core:      { +schema: core }
+      mining:    { +schema: mining }
+      fuel:      { +schema: fuel }
+      logistics: { +schema: logistics }
+      finance:   { +schema: finance }
+      enterprise: { +schema: enterprise }
+
+seeds:
+  lesedi:
+    +schema: reference

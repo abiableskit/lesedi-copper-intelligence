@@ -1,0 +1,55 @@
+version: 2
+models:
+  - name: stg_trucks
+    columns:
+      - name: truck_id
+        data_tests: [unique, not_null]
+  - name: stg_telemetry
+    description: Deduplicated daily telemetry.
+    columns:
+      - name: truck_id
+        data_tests:
+          - not_null
+          - relationships: { arguments: { to: ref('stg_trucks'), field: truck_id } }
+      - name: status
+        data_tests:
+          - accepted_values: { arguments: { values: ['operating', 'down'] } }
+      - name: engine_temp_c
+        data_tests:
+          - between: { arguments: { min_value: 40, max_value: 130 } }
+      - name: fuel_litres
+        data_tests:
+          - between: { arguments: { min_value: 0, max_value: 2500 } }
+  - name: stg_work_orders
+    columns:
+      - name: wo_id
+        data_tests: [unique, not_null]
+      - name: wo_type
+        data_tests:
+          - accepted_values: { arguments: { values: ['planned', 'breakdown'] } }
+      - name: truck_id
+        data_tests:
+          - relationships: { arguments: { to: ref('stg_trucks'), field: truck_id } }
+  - name: stg_shipments
+    columns:
+      - name: shipment_id
+        data_tests: [unique, not_null]
+      - name: transporter
+        data_tests:
+          - relationships: { arguments: { to: "source('raw', 'transporters')", field: transporter } }
+      - name: dry_tonnes
+        data_tests: [is_positive]
+  - name: stg_gl_costs
+    columns:
+      - name: cost_centre
+        description: Standard code; null means a new ERP label that isn't mapped yet.
+        data_tests: [not_null]
+  - name: stg_fuel_deliveries
+    columns:
+      - name: delivery_id
+        data_tests: [unique, not_null]
+      - name: litres
+        data_tests: [is_positive]
+      - name: lead_time_days
+        data_tests:
+          - between: { arguments: { min_value: 0, max_value: 30 } }

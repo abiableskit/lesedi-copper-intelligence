@@ -1,0 +1,22 @@
+version: 2
+sources:
+  - name: raw
+    description: Source-system exports loaded by pipeline/ingest.py, as delivered.
+    schema: raw
+    tables:
+      - name: trucks
+      - name: telemetry
+        description: Daily truck telemetry from the fleet management system (incremental monthly files).
+      - name: work_orders
+        description: Maintenance work orders from the CMMS (JSON export).
+      - name: daily_production
+      - name: monthly_targets
+      - name: fuel_deliveries
+      - name: fuel_dispensing
+      - name: tank_dips
+      - name: shipments
+      - name: transporters
+      - name: gl_costs
+      - name: sales_invoices
+      - name: market_daily
+      - name: quarantine

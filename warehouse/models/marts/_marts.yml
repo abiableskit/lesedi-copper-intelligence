@@ -1,0 +1,62 @@
+version: 2
+models:
+  - name: dim_date
+    columns:
+      - name: date
+        data_tests: [unique, not_null]
+  - name: dim_truck
+    columns:
+      - name: truck_id
+        data_tests: [unique, not_null]
+  - name: fct_truck_daily
+    description: One row per truck per day.
+    data_tests:
+      - unique_truck_day
+  - name: mart_fleet_monthly
+    columns:
+      - name: physical_availability_pct
+        data_tests:
+          - between: { arguments: { min_value: 50, max_value: 100 } }
+  - name: mart_production_monthly
+    columns:
+      - name: month
+        data_tests: [unique, not_null]
+      - name: recovery_pct
+        data_tests:
+          - between: { arguments: { min_value: 75, max_value: 95 } }
+  - name: feat_truck_health_daily
+    columns:
+      - name: breakdown_next_7d
+        data_tests:
+          - accepted_values: { arguments: { values: [0, 1] } }
+  - name: fct_fuel_daily
+    columns:
+      - name: date
+        data_tests: [unique, not_null]
+  - name: fct_shipments
+    columns:
+      - name: shipment_id
+        data_tests: [unique, not_null]
+      - name: transit_h
+        data_tests: [is_positive]
+      - name: border_dwell_h
+        description: Null when the border scanner was offline.
+        data_tests:
+          - between: { arguments: { min_value: 0, max_value: 72 } }
+  - name: mart_transporter_scorecard
+    columns:
+      - name: transporter
+        data_tests: [unique, not_null]
+  - name: mart_pnl_monthly
+    columns:
+      - name: month
+        data_tests: [unique, not_null]
+  - name: mart_unit_costs_monthly
+    columns:
+      - name: c1_usd_per_lb
+        data_tests:
+          - between: { arguments: { min_value: 0.5, max_value: 4.0 } }
+  - name: mart_enterprise_kpis_monthly
+    columns:
+      - name: month
+        data_tests: [unique, not_null]
