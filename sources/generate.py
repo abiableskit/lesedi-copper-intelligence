@@ -3,7 +3,7 @@
 Five systems export data in their own formats, just like a real mine:
 
   fleet/        Fleet management system: trucks + daily telemetry (monthly CSV files)
-  maintenance/  Maintenance system (CMMS): work orders (JSON)
+  maintenance/  Maintenance system (CMMS): work orders with the spare parts used (JSON) + parts catalogue
   plant/        Processing plant: daily production + monthly budget targets (CSV)
   fuel/         Fuel management: diesel deliveries, dispensing, daily tank dips (CSV)
   logistics/    Transport management: concentrate shipments to Walvis Bay (CSV)
@@ -393,6 +393,60 @@ def simulate_finance(rng, days, telemetry, production, deliveries, work_orders, 
     return pd.DataFrame(gl), pd.DataFrame(sales)
 
 
+
+# ---------------------------------------------------------------- spare parts (stores system)
+# part: (description, unit cost BWP, supplier lead time in days)
+PARTS = {
+    "ENG-OIL-15W40": ("Engine oil 15W-40, 20 L", 1_450, 3), "FLT-OIL": ("Engine oil filter", 620, 5),
+    "FLT-FUEL": ("Fuel filter", 540, 5), "FLT-AIR": ("Air filter element", 1_900, 7), "GRS-EP2": ("EP2 grease cartridge box", 780, 3),
+    "COOLANT": ("Coolant, 20 L", 1_100, 4), "FLT-HYD": ("Hydraulic filter", 980, 7),
+    "GSK-HEAD": ("Cylinder head gasket kit", 14_500, 21), "INJ": ("Fuel injector", 18_200, 21), "TURBO": ("Turbocharger", 96_000, 35),
+    "BELT-FAN": ("Fan belt", 2_300, 10), "SNS-TEMP": ("Temperature sensor", 3_400, 14),
+    "TRN-CLUTCH": ("Transmission clutch pack", 58_000, 35), "TRN-SEAL": ("Transmission seal kit", 7_800, 21),
+    "TRN-OIL": ("Transmission oil, 20 L", 1_650, 3), "FLT-TRN": ("Transmission filter", 1_250, 10), "TRN-SOL": ("Transmission solenoid", 12_400, 28),
+    "HYD-HOSE": ("Hydraulic hose assembly", 4_800, 7), "HYD-SEAL": ("Hydraulic seal kit", 3_900, 10), "HYD-OIL": ("Hydraulic oil, 20 L", 1_350, 3),
+    "HYD-PUMP": ("Hydraulic pump", 72_000, 42), "HYD-CYL": ("Hoist cylinder reseal", 26_000, 21),
+    "TYRE-27R49": ("Tyre 27.00R49", 185_000, 45), "RIM-NUTS": ("Rim nut set", 2_900, 7), "VALVE-STEM": ("Tyre valve stem", 450, 5),
+    "TYRE-SNS": ("Tyre pressure sensor", 5_200, 21),
+    "ALTERNATOR": ("Alternator", 21_000, 21), "BATTERY": ("Battery 12 V", 3_600, 5), "HARNESS": ("Wiring harness section", 9_800, 28),
+    "FUSE-KIT": ("Fuse and relay kit", 850, 5), "STARTER": ("Starter motor", 17_500, 21),
+    "BRK-PADS": ("Brake pads, axle set", 8_900, 14), "BRK-DISC": ("Brake disc", 24_000, 28), "BRK-FLUID": ("Brake fluid, 5 L", 520, 3),
+    "BRK-SEAL": ("Brake seal kit", 3_100, 14),
+}
+# parts usually used on each kind of job: (part, probability, typical quantity)
+PART_USAGE = {
+    "service": [("ENG-OIL-15W40", 1.0, 6), ("FLT-OIL", 1.0, 2), ("FLT-FUEL", 1.0, 2), ("FLT-AIR", 0.55, 1), ("GRS-EP2", 0.9, 1),
+                ("FLT-HYD", 0.35, 1), ("COOLANT", 0.2, 2)],
+    "engine": [("GSK-HEAD", 0.55, 1), ("INJ", 0.45, 2), ("TURBO", 0.22, 1), ("ENG-OIL-15W40", 0.9, 6), ("FLT-OIL", 0.85, 2),
+               ("COOLANT", 0.6, 3), ("BELT-FAN", 0.3, 1), ("SNS-TEMP", 0.25, 1)],
+    "transmission": [("TRN-CLUTCH", 0.55, 1), ("TRN-SEAL", 0.7, 1), ("TRN-OIL", 0.95, 8), ("FLT-TRN", 0.9, 1), ("TRN-SOL", 0.3, 1)],
+    "hydraulics": [("HYD-HOSE", 0.75, 2), ("HYD-SEAL", 0.6, 1), ("HYD-OIL", 0.85, 6), ("FLT-HYD", 0.8, 1), ("HYD-PUMP", 0.18, 1),
+                   ("HYD-CYL", 0.15, 1)],
+    "tyres": [("TYRE-27R49", 0.95, 1), ("RIM-NUTS", 0.6, 1), ("VALVE-STEM", 0.5, 1), ("TYRE-SNS", 0.2, 1)],
+    "electrical": [("ALTERNATOR", 0.3, 1), ("BATTERY", 0.45, 2), ("HARNESS", 0.35, 1), ("FUSE-KIT", 0.6, 1), ("STARTER", 0.25, 1),
+                   ("SNS-TEMP", 0.2, 1)],
+    "brakes": [("BRK-PADS", 0.9, 1), ("BRK-DISC", 0.4, 2), ("BRK-FLUID", 0.7, 2), ("BRK-SEAL", 0.5, 1)],
+}
+
+
+def assign_parts(seed: int, work_orders: pd.DataFrame) -> list[list[dict]]:
+    """Parts used on each work order. Uses its own random stream so the rest of the data is unchanged."""
+    rng = np.random.default_rng(seed + 101)
+    all_parts = list(PARTS)
+    out = []
+    for comp in work_orders["component"]:
+        used = {}
+        for part, p, qty in PART_USAGE[comp]:
+            if rng.random() < p:
+                used[part] = max(1, int(round(qty * float(rng.uniform(0.7, 1.3)))))
+        if not used:  # every job uses at least its most likely part
+            part, _, qty = max(PART_USAGE[comp], key=lambda x: x[1])
+            used[part] = qty
+        if rng.random() < 0.08:  # occasional unrelated part drawn on the same job
+            used.setdefault(all_parts[int(rng.integers(len(all_parts)))], 1)
+        out.append([{"part_no": k, "qty": v} for k, v in used.items()])
+    return out
+
 # ---------------------------------------------------------------- data-quality problems
 def _add_quality_issues(rng, telemetry: pd.DataFrame) -> pd.DataFrame:
     tel = telemetry.copy()
@@ -440,6 +494,10 @@ def generate(out: Path = DEFAULT_OUT, seed: int = SEED, n_days: int | None = Non
 
     # --- maintenance: JSON export with ISO timestamps
     wo = work_orders.copy()
+    wo["parts"] = assign_parts(seed, work_orders)
+    work_orders = work_orders.assign(parts=wo["parts"])
+    pd.DataFrame([{"part_no": k, "description": v[0], "unit_cost_bwp": v[1], "lead_time_days": v[2]} for k, v in PARTS.items()]
+                 ).to_csv(land.path("maintenance", "parts_catalog.csv"), index=False)
     for col in ("opened_at", "closed_at"):
         wo[col] = wo[col].dt.strftime("%Y-%m-%dT%H:%M:%S")
     land.path("maintenance", "work_orders.json").write_text(json.dumps(wo.to_dict("records"), indent=1))

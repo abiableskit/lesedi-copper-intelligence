@@ -53,3 +53,9 @@ models:
       - name: lead_time_days
         data_tests:
           - between: { arguments: { min_value: 0, max_value: 30 } }
+  - name: stg_parts_catalog
+    columns:
+      - name: part_no
+        data_tests: [unique, not_null]
+  - name: stg_work_order_parts
+    description: One row per part per work order (unnested from the CMMS JSON).

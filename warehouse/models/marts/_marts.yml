@@ -60,3 +60,21 @@ models:
     columns:
       - name: month
         data_tests: [unique, not_null]
+  - name: fct_work_order_parts
+    columns:
+      - name: part_no
+        data_tests:
+          - relationships: { arguments: { to: ref('stg_parts_catalog'), field: part_no } }
+      - name: qty
+        data_tests: [is_positive]
+  - name: mart_part_associations
+    description: Association rules (market basket analysis) between spare parts on breakdown repairs.
+    columns:
+      - name: support
+        data_tests:
+          - between: { arguments: { min_value: 0, max_value: 1 } }
+      - name: confidence
+        data_tests:
+          - between: { arguments: { min_value: 0, max_value: 1 } }
+      - name: lift
+        data_tests: [is_positive]

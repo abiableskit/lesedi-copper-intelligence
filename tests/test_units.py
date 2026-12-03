@@ -148,3 +148,79 @@ def test_savings_estimate():
     s = m.savings_estimate(10, breakdown_cost=100_000, planned_cost=40_000, breakdown_hours=50, planned_hours=15,
                            tonnes_per_hour=60)
     assert s == {"repair_cost_saved_bwp": 600_000, "downtime_hours_saved": 350, "extra_tonnes_moved": 21_000}
+
+# ---------------------------------------------------------------- market basket analysis
+from analytics import basket as mb  # noqa: E402
+
+TOY = [frozenset(b) for b in (
+    {"pads", "fluid"}, {"pads", "fluid"}, {"pads", "fluid", "disc"}, {"pads"}, {"oil", "filter"},
+    {"oil", "filter"}, {"oil"}, {"filter", "pads"},
+)]  # 8 baskets
+
+
+def test_frequent_itemsets_support():
+    fi = mb.frequent_itemsets(TOY, min_support=0.2, max_size=3)
+    assert fi[frozenset({"pads"})] == pytest.approx(5 / 8)
+    assert fi[frozenset({"pads", "fluid"})] == pytest.approx(3 / 8)
+    assert frozenset({"pads", "fluid", "disc"}) not in fi  # 1/8 is below 20%
+
+
+def test_association_rules_confidence_and_lift():
+    rules = mb.association_rules(mb.frequent_itemsets(TOY, 0.2), min_confidence=0.0).set_index(["antecedent", "consequent"])
+    r = rules.loc[("fluid", "pads")]
+    assert r["confidence"] == pytest.approx(1.0)                 # every fluid basket has pads
+    assert r["lift"] == pytest.approx(1.0 / (5 / 8))             # pads appear in 5 of 8 baskets
+    assert rules.loc[("pads", "fluid"), "confidence"] == pytest.approx(3 / 5)
+    # lift is symmetric
+    assert rules.loc[("oil", "filter"), "lift"] == pytest.approx(rules.loc[("filter", "oil"), "lift"])
+
+
+def test_kits_and_first_time_complete_rate():
+    rules = mb.association_rules(mb.frequent_itemsets(TOY, 0.2), min_confidence=0.0)
+    kits = mb.recommend_kits(rules, min_confidence=0.6, min_lift=1.2)
+    assert kits["fluid"] == ["pads"] and "filter" in kits["oil"]
+    # with the oil kit, both oil+filter jobs and the oil-only job are complete
+    assert mb.kit_coverage(TOY, {"oil": ["filter"]}) == pytest.approx(1.0)
+    assert mb.kit_coverage(TOY, {"oil": []}) == pytest.approx(1 / 3)
+
+
+def test_lead_time_risk_flags_slow_parts():
+    rules = mb.association_rules(mb.frequent_itemsets(TOY, 0.1), min_confidence=0.0)
+    catalog = pd.DataFrame({"part_no": ["pads", "fluid", "disc", "oil", "filter"], "description": list("abcde"),
+                            "unit_cost_bwp": [1] * 5, "lead_time_days": [30, 2, 40, 2, 2]})
+    risk = mb.lead_time_risk(rules, catalog, min_confidence=0.5, min_lead_days=21)
+    assert set(risk["consequent"]) <= {"pads", "disc"} and ("fluid", "pads") in set(zip(risk.antecedent, risk.consequent))
+
+# ---------------------------------------------------------------- model comparison
+
+
+def _synthetic_health(n_days=420, trucks=12, seed=0):
+    rng = np.random.default_rng(seed)
+    rows = []
+    for t in range(trucks):
+        for d in range(n_days):
+            risk = rng.random() < 0.12
+            row = {f: rng.normal() for f in m.FEATURES}
+            row["vibration_3d"] += 2.5 * risk          # a learnable signal
+            row.update(date=pd.Timestamp("2024-01-01") + pd.Timedelta(days=d), truck_id=f"T{t}", **{m.LABEL: int(risk)})
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def test_walk_forward_cv_never_trains_on_the_future():
+    df = _synthetic_health()
+    cv = m.time_series_cv(df, folds=3, fold_months=2)
+    assert set(cv["model"]) == set(m.make_models())
+    assert cv.groupby("model").size().eq(3).all()
+    # each later fold trains on more history (expanding window)
+    sizes = cv[cv["model"] == cv["model"].iloc[0]]["train_rows"].tolist()
+    assert sizes == sorted(sizes)
+    assert (cv["roc_auc"] > 0.8).all()  # all models find the planted signal
+    summary = m.cv_summary(cv)
+    assert list(summary.columns[:2]) == ["mean_avg_precision", "std_avg_precision"]
+
+
+def test_roc_points_span_zero_to_one():
+    t = pd.DataFrame({m.LABEL: [0, 0, 1, 1]})
+    pts = m.roc_points(t, pd.Series([0.1, 0.4, 0.35, 0.8]))
+    assert pts["fpr"].iloc[0] == 0 and pts["tpr"].iloc[-1] == 1

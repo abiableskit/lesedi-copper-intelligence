@@ -39,6 +39,7 @@ VALID_RANGES = {
 
 SNAPSHOTS = {  # raw table: file under landing/
     "trucks": "fleet/trucks.csv",
+    "parts_catalog": "maintenance/parts_catalog.csv",
     "daily_production": "plant/daily_production.csv",
     "monthly_targets": "plant/monthly_targets.csv",
     "fuel_deliveries": "fuel/deliveries.csv",

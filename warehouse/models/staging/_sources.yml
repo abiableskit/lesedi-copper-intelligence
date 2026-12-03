@@ -7,6 +7,8 @@ sources:
       - name: trucks
       - name: telemetry
         description: Daily truck telemetry from the fleet management system (incremental monthly files).
+      - name: parts_catalog
+        description: Spare-parts catalogue from the stores system.
       - name: work_orders
         description: Maintenance work orders from the CMMS (JSON export).
       - name: daily_production

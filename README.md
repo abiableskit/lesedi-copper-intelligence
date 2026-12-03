@@ -2,7 +2,8 @@
 
 An end-to-end data platform and analytics suite for **Lesedi Copper**, a fictional open-pit copper mine near Ghanzi, Botswana.
 Data from five separate company systems is combined in one tested warehouse, then analysed across **mining, fuel, supply chain and finance**:
-from a truck's engine vibration to the company's profit margin.
+from a truck's engine vibration to the company's profit margin. Each analysis moves from **descriptive** (what happened) to
+**predictive** (what will happen) to **prescriptive** (what to do).
 
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue) ![dbt](https://img.shields.io/badge/dbt-DuckDB-FF694B) ![scikit-learn](https://img.shields.io/badge/ML-scikit--learn-F7931E) ![Streamlit](https://img.shields.io/badge/dashboard-Streamlit-FF4B4B)
 
@@ -21,28 +22,30 @@ from a truck's engine vibration to the company's profit margin.
 | ⛽ | **Fuel & energy** | How efficiently do we use diesel, and how close did we come to running out? | [Notebook](notebooks/02_fuel_and_energy.ipynb) |
 | 🚛 | **Supply chain & logistics** | Is copper reaching Walvis Bay on time, and which transporters cause delays? | [Notebook](notebooks/03_supply_chain_logistics.ipynb) |
 | 💰 | **Finance** | What does a pound of copper cost, which risks matter, and what is the cash outlook? | [Notebook](notebooks/04_finance.ipynb) |
+| 🔧 | **Spare parts (market basket analysis)** | Which parts are needed together, which repair kits should stores pre-pack, and which slow parts must be stocked? | [Notebook](notebooks/05_spare_parts_basket_analysis.ipynb) |
 
 ## Key findings
 
 | Area | Finding | Recommendation |
 |---|---|---|
-| **Predictive maintenance** | A gradient-boosting model, tested on 6 months it never saw, would have caught **73% of truck breakdowns at least 2 days early** by flagging just 3 trucks a day (75% of alerts were real). | Pilot a daily "top-3 risk" inspection list: worth an estimated **P10.7M a year** in repair costs and **9,000+ truck-hours** of downtime. |
+| **Predictive maintenance** | Logistic regression, gradient boosting and a **neural network** were compared with walk-forward **cross-validation**. Their ROC AUCs were almost tied (~0.80), so the model was chosen on average precision (better for rare failures): **gradient boosting**. On 6 months it never saw, it would have caught **74% of breakdowns at least 2 days early** by flagging 3 trucks a day (75% of alerts real), vs 67% for the baseline. | Pilot a daily "top-3 risk" inspection list: worth an estimated **P10.8M a year** in repair costs and **9,000+ truck-hours** of downtime. |
 | **Production** | Copper fell 3.8% in 2025. Variance analysis shows **ore grade** was the main driver (−798 t in H2), not the plant or the fleet. | Re-phase the budget around planned mill shutdowns; review the mining sequence for higher-grade blocks. |
 | **Fuel** | During the March 2025 supply disruption, diesel fell to **6.7 days of cover**. The reorder point looked safe on paper, but tankers arrived only **75% full**. | Track delivery fill rate and make the reorder point dynamic (~850k L during shortages). |
 | **Logistics** | **Transporter C** is the cheapest per tonne but the least reliable (73% on time); per *on-time* tonne it is the **most expensive**. Monday and month-end departures add 1.4 to 1.6 hours at the border. | Add on-time penalties to C's contract; avoid Monday and month-end departures. |
 | **Finance** | EBITDA margin fell from **58% to 46%** as the copper price dropped and C1 cost rose. Copper price risk is **9× larger** than diesel price risk. | Consider hedging part of 2026 production; focus cost work on grade and recovery. |
+| **Spare parts** | **Market basket analysis** of 504 breakdown repairs: parts cluster by repair type (lift up to 18; e.g. brake disc → pads + fluid). When a transmission seal job starts, a clutch pack (35-day lead time) is needed 60% of the time. | Pre-pack kits from the rules: jobs with everything first time rise from **1% to 35%**. Hold minimum stock of slow parts that common jobs depend on. |
 
 ## Architecture
 
 ```
  SOURCE SYSTEMS (simulated)          INGEST (pipeline/ingest.py)         WAREHOUSE (dbt + DuckDB)                     CONSUME
  ┌──────────────────────────┐       ┌───────────────────────────┐       ┌──────────────────────────────┐       ┌────────────────────┐
- │ Fleet telemetry (CSV/mo) │──────▶│ validate · quarantine     │       │ staging: clean, dedupe, map  │       │ 4 analysis         │
+ │ Fleet telemetry (CSV/mo) │──────▶│ validate · quarantine     │       │ staging: clean, dedupe, map  │       │ 5 analysis         │
  │ Maintenance CMMS (JSON)  │──────▶│ load manifest (checksums) │──────▶│ core:   dim_date, dim_truck  │──────▶│   notebooks        │
  │ Processing plant (CSV)   │──────▶│ per-file transactions     │  raw  │ mining · fuel · logistics ·  │ marts │ Control-tower      │
  │ Fuel management (CSV)    │──────▶│ snapshots vs incremental  │       │ finance · enterprise marts   │       │   dashboard        │
  │ Transport TMS (CSV)      │──────▶│                           │       │ ML feature table (SQL)       │       │ Predictive model   │
- │ ERP finance + market     │──────▶│                           │       │ 48 data tests + reconciliation│       │                    │
+ │ ERP finance + market     │──────▶│                           │       │ 57 data tests + reconciliation│       │ Basket analysis    │
  └──────────────────────────┘       └───────────────────────────┘       └──────────────────────────────┘       └────────────────────┘
                      orchestrated by pipeline/run.py: generate → ingest → transform → analytics → report
 ```
@@ -54,13 +57,18 @@ from a truck's engine vibration to the company's profit margin.
 - **Idempotent, atomic loads:** each telemetry file is checksummed and loaded once, all-or-nothing; re-runs skip what is loaded.
 - **Cross-system reconciliation tests:** finance's diesel bill must match fuel deliveries, freight costs must match the transport
   system, invoiced copper must match copper arriving at port, and the diesel tank must balance every day.
+- **Association rules in SQL:** support, confidence and lift for every pair of spare parts, computed with a self-join in dbt and
+  cross-checked against the Python Apriori implementation (they agree to 15 decimal places).
 - **Features engineered in SQL:** rolling sensor averages compared with each truck's own baseline, hours since service via window
   segments, and a forward-looking label with an `ASOF` join.
 - **Orchestration:** a small dependency-graph runner (like an Airflow DAG) with timing, logging and fail-fast behaviour.
 
 **Analytics highlights**
-- **Machine learning:** logistic regression vs gradient boosting with a time-based split, permutation importance, lift by risk decile,
-  and evaluation in business terms (breakdowns caught per inspection).
+- **Machine learning:** logistic regression, gradient boosting and a neural network (multi-layer perceptron), compared with
+  walk-forward cross-validation on ROC AUC and average precision; ROC curves, permutation importance, lift by risk decile, a final
+  held-out test, and evaluation in business terms (breakdowns caught per inspection).
+- **Market basket analysis:** Apriori frequent itemsets (pairs and triples), association rules, and prescriptive repair kits
+  measured by first-time-complete rate.
 - **Operations research:** safety stock and reorder points with variable demand and lead time; Holt-Winters fuel forecast.
 - **Statistics:** OLS regression of delay drivers with confidence intervals; production variance attribution (volume, grade, recovery).
 - **Finance:** C1 cash cost per pound, EBITDA with royalties, sensitivity (tornado) analysis, Monte Carlo cash outlook, break-even price.
@@ -69,9 +77,9 @@ from a truck's engine vibration to the company's profit margin.
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-python -m pipeline.run all      # ~30 seconds: generate → ingest → dbt build (48 tests) → notebooks → summary
+python -m pipeline.run all      # ~45 seconds: generate → ingest → dbt build (57 tests) → notebooks → summary
 streamlit run dashboard/app.py  # the control tower
-pytest                          # 17 unit and integration tests
+pytest                          # 23 unit and integration tests
 ```
 `make docs` opens the dbt documentation site with the full lineage graph.
 
@@ -80,8 +88,8 @@ pytest                          # 17 unit and integration tests
 sources/generate.py      simulator for the mine's five source systems (linked: breakdowns → tonnes → copper → revenue)
 pipeline/                ingestion (validation, quarantine, manifest) and the orchestrator
 warehouse/               dbt project: staging, core, mining, fuel, logistics, finance, enterprise marts; tests; seeds
-analytics/               tested analysis code (predictive maintenance, inventory, logistics, finance) + notebook builder
-notebooks/               the four industry analyses, with charts and findings
+analytics/               tested analysis code (predictive maintenance, market basket, inventory, logistics, finance) + notebook builder
+notebooks/               the five industry analyses, with charts and findings
 dashboard/app.py         Streamlit control tower
 tests/                   unit tests and an end-to-end test that builds a small mine and runs every dbt test
 ```

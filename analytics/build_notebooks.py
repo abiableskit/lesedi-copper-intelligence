@@ -1,4 +1,4 @@
-"""Build and execute the four industry analysis notebooks.
+"""Build and execute the industry analysis notebooks.
 
     python -m analytics.build_notebooks
 
@@ -45,9 +45,11 @@ MINING = [
        "**Questions from the General Manager**\n"
        "1. Are we hitting our copper production budget, and if not, why?\n"
        "2. How reliable is our haul-truck fleet?\n"
-       "3. Can we predict truck breakdowns early enough to prevent them, and what is that worth?"),
+       "3. Can we predict truck breakdowns early enough to prevent them, and what is that worth?\n\n"
+       "The notebook moves from **descriptive** (what happened: sections 1–2) to **predictive** (what will happen: section 3) "
+       "to **prescriptive** (what to do about it: section 4)."),
     code(SETUP),
-    md("## 1. Production vs budget\nSource: `mining.mart_production_monthly`. The copper variance is split into three drivers: "
+    md("## 1. Descriptive: production vs budget\nSource: `mining.mart_production_monthly`. The copper variance is split into three drivers: "
        "tonnes milled (**volume**), ore **grade**, and plant **recovery**."),
     code("""prod = query(con, "select * from mining.mart_production_monthly")
 prod["month"] = pd.to_datetime(prod["month"])
@@ -78,7 +80,7 @@ display(Markdown(f'''**Findings**
 
 **Recommendation:** re-phase the budget around planned shutdowns, and ask the mine planning team whether higher-grade
 blocks can be brought forward in the 2026 schedule.'''))"""),
-    md("## 2. Fleet reliability\nSource: `mining.mart_fleet_monthly`. Industry-standard measures: **physical availability**, "
+    md("## 2. Descriptive: fleet reliability\nSource: `mining.mart_fleet_monthly`. Industry-standard measures: **physical availability**, "
        "**MTBF** (mean time between failures) and **MTTR** (mean time to repair)."),
     code("""fleet = query(con, "select * from mining.mart_fleet_monthly")
 fleet["month"] = pd.to_datetime(fleet["month"])
@@ -100,22 +102,47 @@ display(Markdown(f'''**Findings**
 - Average physical availability: **{fleet.physical_availability_pct.mean():.1f}%**; MTBF **{fleet.mtbf_hours.mean():,.0f}** operating hours; MTTR **{fleet.mttr_hours.mean():.0f} h**.
 - **{len(bd):,} breakdowns** cost **P{bd.cost_bwp.sum() / 1e6:,.1f}M**, which is **{share_bd_cost:.0%}** of all maintenance spend, though breakdowns are only {len(bd) / len(wo):.0%} of work orders.
 - **{by_comp.index[0].title()}** and **{by_comp.index[1]}** failures are the most expensive components.'''))"""),
-    md("## 3. Predictive maintenance model\n"
+    md("## 3. Predictive: which trucks will break down next?\n"
        "Features come from `mining.feat_truck_health_daily`, built in SQL: 3-day averages of engine temperature, vibration, "
        "oil pressure and fuel burn, each compared with **the truck's own normal level**, plus age and hours since the last service. "
-       "The label is *will this truck break down in the next 7 days?*\n\n"
-       "The model is trained on Jan 2024 – Jun 2025 and **tested on Jul – Dec 2025**, months it has never seen."),
+       "The label is *will this truck break down in the next 7 days?* (about 1 truck-day in 8).\n\n"
+       "Three models compete: **logistic regression** (a simple baseline), **gradient boosting** (an ensemble of decision trees) and a "
+       "**neural network** (a multi-layer perceptron with two hidden layers, for non-linear pattern recognition).\n\n"
+       "**Step 1: choose a model with cross-validation.** Inside the training period (Jan 2024 – Jun 2025) each model is trained on "
+       "the past and scored on the next 3 months, four times (walk-forward cross-validation; random K-fold would leak the future into "
+       "training). Two measures: **ROC AUC** (how well a model ranks failing trucks above healthy ones; 0.5 is guessing, 1 is perfect) "
+       "and **average precision** (how pure the top of the ranking is, which matters most when failures are rare)."),
     code("""from analytics import maintenance as m
 feats = query(con, "select * from mining.feat_truck_health_daily")
 train, test = m.time_split(feats)
-results = m.train_models(train, test)
+cv = m.time_series_cv(train)
+summary = m.cv_summary(cv)
+display(summary.round(3))
+chosen = summary.index[0]
+
+fig, ax = plt.subplots(figsize=(9, 3.4))
+pivot = cv.pivot(index="fold", columns="model", values="avg_precision").loc[cv["fold"].unique()]
+pivot.plot(kind="bar", ax=ax, color=[GOOD, MUTED, PRIMARY], width=.75, rot=0)
+ax.set_title("Cross-validation: average precision by fold (higher is better)"); ax.set_xlabel("")
+ax.legend(loc="lower left", fontsize=8, ncol=3)
+save(fig, "mining_cross_validation");"""),
+    md("**Step 2: test the chosen model once on data it has never seen** (Jul – Dec 2025). The other models are shown for comparison, "
+       "but the choice was made *before* looking at these results."),
+    code("""results = m.train_models(train, test)
 display(pd.DataFrame({r.name: {"ROC AUC": r.roc_auc, "Average precision": r.average_precision}
                       for r in results.values()}).T.round(3))
-best = results["Gradient boosting"]
+best = results[chosen]
 
 lift = m.lift_curve(test, best.scores)
 imp = m.feature_importance(train, test)
-fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 3.6))
+fig, (a0, a1, a2) = plt.subplots(1, 3, figsize=(15, 3.8))
+for (name, r), color in zip(results.items(), [MUTED, GOOD, PRIMARY]):
+    pts = m.roc_points(test, r.scores)
+    a0.plot(pts["fpr"], pts["tpr"], color=color, lw=2.2 if name == chosen else 1.4,
+            label=f"{name.split(' (')[0]} (AUC {r.roc_auc:.2f})")
+a0.plot([0, 1], [0, 1], ls="--", color=MUTED, lw=1)
+a0.set_title("ROC curves on the test period"); a0.set_xlabel("False positive rate"); a0.set_ylabel("True positive rate")
+a0.legend(loc="lower right", fontsize=8)
 a1.bar(lift["decile"], lift["breakdown_rate"] * 100, color=[ACCENT if d == 10 else MUTED for d in lift["decile"]])
 a1.set_title("Breakdown rate by predicted-risk decile"); a1.set_xlabel("Risk decile (10 = highest)"); a1.yaxis.set_major_formatter(pct)
 top = imp.tail(6)
@@ -123,30 +150,45 @@ a2.barh(top.index.str.replace("_", " "), top.values, color=PRIMARY)
 a2.set_title("What the model relies on (permutation importance)")
 fig.tight_layout()
 save(fig, "mining_predictive_maintenance");"""),
+    md("## 4. Prescriptive: what should maintenance do each day?\nA planner can inspect a few trucks a day. If they inspect the "
+       "highest-risk trucks, how many breakdowns would each model have caught at least 2 days early?"),
     code("""rows = []
-for k in (2, 3, 4):
-    r = m.breakdowns_caught(test, m.daily_alerts(test, best.scores, k))
-    rows.append({"trucks inspected per day": k, "breakdowns in test": r["breakdowns"], "caught ≥2 days early": r["caught"],
-                 "catch rate": f"{r['catch_rate']:.0%}", "alerts that were real": f"{r['alert_precision']:.0%}"})
-display(pd.DataFrame(rows))
+for name, r in results.items():
+    for k in (2, 3, 4):
+        c = m.breakdowns_caught(test, m.daily_alerts(test, r.scores, k))
+        rows.append({"model": name, "trucks inspected per day": k, "catch rate": c["catch_rate"]})
+display(pd.DataFrame(rows).pivot(index="model", columns="trucks inspected per day", values="catch rate").style.format("{:.0%}"))
 
 pick = m.breakdowns_caught(test, m.daily_alerts(test, best.scores, 3))
+others = {n: m.breakdowns_caught(test, m.daily_alerts(test, r.scores, 3))["catch_rate"] for n, r in results.items()}
 planned = wo[wo["wo_type"] == "planned"]
 tph = fleet["tonnes_moved"].sum() / fleet["operating_hours"].sum()
 months = 6
 sav = m.savings_estimate(pick["caught"] * 12 / months, bd["cost_bwp"].mean(), planned["cost_bwp"].mean() * 1.5,
                          bd["downtime_hours"].mean(), planned["downtime_hours"].mean() * 1.5, tph)
+nn, lr = "Neural network (MLP)", "Logistic regression (baseline)"
+s0 = summary.iloc[0]
+nn_note = (f"The **neural network** caught {others[nn]:.0%} on the test period, slightly more than the chosen model, but "
+           "cross-validation did not favour it and the gap is within the fold-to-fold variation. Switching to it now, after "
+           "seeing the test results, would overstate how well it will do in future."
+           if others[nn] > pick["catch_rate"] else
+           f"The **neural network** caught {others[nn]:.0%} on the test period.")
 display(Markdown(f'''**Findings**
-- The gradient-boosting model ranks risk well: trucks in the top risk decile break down **{lift.breakdown_rate.iloc[-1]:.0%}** of the time in the next week, against **{lift.breakdown_rate.iloc[:9].mean():.0%}** for the rest.
-- If maintenance inspects the **3 highest-risk trucks each day**, it would have caught **{pick["catch_rate"]:.0%} of breakdowns at least 2 days early**, and **{pick["alert_precision"]:.0%}** of inspections would find a real developing fault.
-- **Vibration** is the strongest warning sign, followed by truck age.
-- About 1 in 5 failures give no warning in the sensor data, so no model can catch every breakdown.
+- **Cross-validation chose {chosen.lower()}** (average precision {s0.mean_avg_precision:.2f} ± {s0.std_avg_precision:.2f} across folds).
+  On ROC AUC alone the models are almost tied ({summary.mean_roc_auc.min():.2f}–{summary.mean_roc_auc.max():.2f}): AUC scores the whole ranking,
+  while the planner only acts on the top of it, which is why average precision separates them.
+- On the unseen test period, trucks in the top risk decile break down **{lift.breakdown_rate.iloc[-1]:.0%}** of the time in the next week, against **{lift.breakdown_rate.iloc[:9].mean():.0%}** for the rest.
+- Inspecting the **3 highest-risk trucks a day** would have caught **{pick["catch_rate"]:.0%} of breakdowns at least 2 days early**
+  ({pick["alert_precision"]:.0%} of inspections find a real fault), against **{others[lr]:.0%}** with the logistic-regression baseline.
+- {nn_note}
+- **Vibration** is the strongest warning sign, followed by truck age. About 1 in 5 failures give no warning in the sensor data, so no model can catch every breakdown.
 
 **Estimated value** (if each caught breakdown becomes a planned repair costing 1.5× a normal service):
 **P{sav["repair_cost_saved_bwp"] / 1e6:,.1f}M** a year in repair costs, **{sav["downtime_hours_saved"]:,.0f}** truck-hours of downtime avoided, and
 about **{sav["extra_tonnes_moved"] / 1e6:,.1f}M** extra tonnes moved.
 
-**Recommendation:** pilot a daily "top-3 risk" inspection list for the maintenance planner, and track the catch rate for three months before rolling it out.'''))"""),
+**Recommendation:** pilot a daily "top-3 risk" inspection list using the {chosen.lower()} model, track the catch rate for three months, and
+re-run the model comparison as new data arrives (an ensemble of gradient boosting and the neural network is a natural next test).'''))"""),
 ]
 
 # ====================================================================== fuel
@@ -411,11 +453,93 @@ display(Markdown(f'''**Findings**
 3. Collect receivables on time: customers pay on average {h2.days_to_payment.mean():.0f} days after invoice.'''))"""),
 ]
 
+
+# ====================================================================== spare parts (market basket)
+PARTS = [
+    md("# 🔧 Maintenance spare parts: market basket analysis\n\n" + INTRO + "\n\n"
+       "When a haul truck breaks down, the fitter collects parts from stores. If one needed part is missing, the truck waits: "
+       "for a second trip to stores, or for weeks if the part has to be ordered. **Questions from the Maintenance & Stores Manager:**\n"
+       "1. Which spare parts are needed together on a repair? *(descriptive)*\n"
+       "2. Which parts should be pre-packed as repair kits? *(prescriptive)*\n"
+       "3. Which slow-to-order parts must be kept in stock because a common job usually needs them? *(prescriptive)*\n\n"
+       "**Method: market basket analysis.** Each breakdown work order is a *basket* of parts. For a rule *A → B*:\n"
+       "- **support**: share of all jobs that use both A and B\n"
+       "- **confidence**: when A is used, how often B is used too (P(B | A))\n"
+       "- **lift**: confidence ÷ how common B is overall. Above 1 means A and B go together more than chance; lift 10 means 10× more often."),
+    code(SETUP),
+    md("## 1. Descriptive: what is used, and what does it cost?\nSource: `maintenance.mart_parts_usage` (unnested from the "
+       "maintenance system's JSON export in dbt)."),
+    code("""usage = query(con, "select * from maintenance.mart_parts_usage")
+display(usage.head(10).set_index("part_no").round(0))
+rows = query(con, "select wo_id, part_no from staging.stg_work_order_parts where wo_type = 'breakdown'")
+from analytics import basket as mb
+baskets = mb.baskets_from_rows(rows)
+sizes = pd.Series([len(b) for b in baskets])
+print(f"{len(baskets):,} breakdown jobs · {sizes.mean():.1f} parts per job on average · {usage.shape[0]} different parts")"""),
+    md("## 2. Market basket analysis\nFrequent itemsets are found with the **Apriori** algorithm (pairs and triples used on at least 1% "
+       "of jobs), then turned into rules with at least 50% confidence. The pair rules are also computed in SQL in "
+       "`maintenance.mart_part_associations`; the two must agree."),
+    code("""itemsets = mb.frequent_itemsets(baskets, min_support=0.01, max_size=3)
+rules = mb.association_rules(itemsets, min_confidence=0.5)
+sql_rules = query(con, "select * from maintenance.mart_part_associations")
+check = rules[rules["items"] == 2].merge(sql_rules, on=["antecedent", "consequent"], suffixes=("_py", "_sql"))
+print(f"{len(itemsets)} frequent itemsets, {len(rules)} rules. Python vs SQL: largest lift difference "
+      f"{(check.lift_py - check.lift_sql).abs().max():.1e} across {len(check)} shared rules")
+display(rules.head(10).round(3))
+
+fig, (a1, a2) = plt.subplots(1, 2, figsize=(13, 4.6), gridspec_kw={"width_ratios": [1, 1.15]})
+sc = a1.scatter(rules["support"], rules["confidence"], c=rules["lift"], cmap="copper_r", s=18 + 12 * rules["items"], alpha=.85)
+a1.set_xlabel("Support (share of jobs)"); a1.set_ylabel("Confidence"); a1.set_title("Association rules (colour = lift, size = items)")
+fig.colorbar(sc, ax=a1, label="lift")
+top_parts = usage[usage["breakdown_jobs"] >= 15]["part_no"].tolist()[:16]
+grid = sql_rules[sql_rules["antecedent"].isin(top_parts) & sql_rules["consequent"].isin(top_parts)] \\
+    .pivot(index="antecedent", columns="consequent", values="lift").reindex(index=top_parts, columns=top_parts)
+im = a2.imshow(grid.values, cmap="Oranges", aspect="auto")
+a2.set_xticks(range(len(top_parts)), top_parts, rotation=70, fontsize=7); a2.set_yticks(range(len(top_parts)), top_parts, fontsize=7)
+a2.set_title("Lift between frequently used parts (blank = rarely together)"); a2.grid(False)
+fig.colorbar(im, ax=a2, label="lift")
+fig.tight_layout()
+save(fig, "parts_market_basket");"""),
+    md("## 3. Prescriptive: repair kits and stock risks\nA part joins a kit when the rule *trigger → part* is confident (≥ 60%: "
+       "usually needed) and specific (lift ≥ 2: not just a part used on every job). The test of a kit is the **first-time-complete rate**: "
+       "of the jobs that use the trigger part, how often did the kit contain *everything* the job needed?"),
+    code("""kits = mb.recommend_kits(rules, min_confidence=0.6, min_lift=2.0)
+anchors = ["GSK-HEAD", "TRN-CLUTCH", "HYD-HOSE", "HYD-PUMP", "BRK-PADS", "TYRE-SNS"]
+desc = usage.set_index("part_no")["description"]
+kit_table = pd.DataFrame([{"trigger part": f"{a} ({desc[a]})", "pre-pack with": ", ".join(kits[a])} for a in anchors if a in kits])
+display(kit_table)
+with_kits = mb.kit_coverage(baskets, kits)
+trigger_only = mb.kit_coverage(baskets, {t: [] for t in kits})
+
+catalog = query(con, "select * from staging.stg_parts_catalog")
+risk = mb.lead_time_risk(rules, catalog, min_confidence=0.4, min_lead_days=21)
+risk = risk[~risk["consequent"].str.startswith("TYRE")]   # a tyre job obviously needs a tyre
+display(risk[["antecedent", "consequent", "description", "confidence", "lift", "lead_time_days"]].head(8).round(2))
+r0 = risk.iloc[0]"""),
+    code("""top = rules.iloc[0]
+pairs = rules[rules["items"] == 2]
+display(Markdown(f'''**Findings**
+- Breakdown repairs use **{sizes.mean():.1f} parts** on average, and the parts cluster tightly by repair type: {len(rules)} rules have at least 50% confidence,
+  and the strongest pairs reach a lift of **{pairs.lift.max():.0f}** (they appear together {pairs.lift.max():.0f}× more often than chance).
+- The strongest three-part rule: **{top.antecedent} → {top.consequent}** (confidence {top.confidence:.0%}, lift {top.lift:.1f}).
+  Brake, transmission and hydraulic repairs each have a predictable set of parts.
+- If stores issue **only the main part**, the fitter has everything the job needs on just **{trigger_only:.0%}** of jobs. With **kits built from the rules**,
+  that rises to **{with_kits:.0%}**: fewer trips to stores and less time with the truck parked.
+- **Stock risk:** when **{r0.antecedent}** is used, **{r0.consequent}** ({r0.description}) is needed {r0.confidence:.0%} of the time, and it takes
+  **{r0.lead_time_days:.0f} days** to arrive if it is not in stock.
+
+**Recommendations**
+1. Pre-pack the kits above in stores, starting with the brake, transmission and hydraulic families.
+2. Set minimum stock levels for slow parts that common jobs depend on (see the table above), instead of ordering them when the job starts.
+3. Re-run this analysis quarterly: the rules come straight from the maintenance system, so kits stay current as the fleet ages.'''))"""),
+]
+
 NOTEBOOKS = {
     "01_mining_operations": MINING,
     "02_fuel_and_energy": FUEL,
     "03_supply_chain_logistics": LOGISTICS,
     "04_finance": FINANCE,
+    "05_spare_parts_basket_analysis": PARTS,
 }
 
 

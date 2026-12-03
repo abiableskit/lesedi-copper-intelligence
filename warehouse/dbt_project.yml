@@ -21,6 +21,7 @@ models:
       logistics: { +schema: logistics }
       finance:   { +schema: finance }
       enterprise: { +schema: enterprise }
+      maintenance_parts: { +schema: maintenance }
 
 seeds:
   lesedi:
