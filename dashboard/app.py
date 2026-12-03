@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pipeline import config  # noqa: E402
 from analytics import maintenance as m  # noqa: E402
 
-st.set_page_config(page_title="Lesedi Copper · Control Tower", page_icon="⛏️", layout="wide")
+st.set_page_config(page_title="Lesedi Copper · Control Tower", page_icon=":material/factory:", layout="wide")
 COPPER, BLUE, RED, GREEN = "#b87333", "#1f5f8b", "#d9622b", "#2e8b57"
 
 
@@ -105,7 +105,7 @@ if not warehouse_ready():
 kpi = load("enterprise.mart_enterprise_kpis_monthly")
 kpi["month"] = pd.to_datetime(kpi["month"])
 
-st.title("⛏️ Lesedi Copper · Control Tower")
+st.title("Lesedi Copper · Control Tower")
 st.caption("A fictional open-pit copper mine near Ghanzi, Botswana · synthetic data · all figures from the dbt warehouse")
 
 months = kpi["month"].dt.strftime("%b %Y").tolist()
@@ -121,7 +121,8 @@ def delta(cur: float, before: float, fmt: str = "{:+.1%}") -> str | None:
     return fmt.format(cur / before - 1)
 
 
-overview, mining, fuel, logistics, finance = st.tabs(["Overview", "⛏️ Mining", "⛽ Fuel", "🚛 Logistics", "💰 Finance"])
+overview, mining, fuel, logistics, finance = st.tabs([":material/dashboard: Overview", ":material/construction: Mining", ":material/local_gas_station: Fuel",
+                                                      ":material/local_shipping: Logistics", ":material/payments: Finance"])
 
 # ---------------------------------------------------------------- overview
 with overview:
@@ -148,18 +149,21 @@ with overview:
     alerts = []
     if sel.min_diesel_days_of_cover.min() < 7:
         m = sel.loc[sel.min_diesel_days_of_cover.idxmin()]
-        alerts.append(f"⛽ Diesel fell to **{m.min_diesel_days_of_cover:.1f} days of cover** in {m.month:%B %Y} (policy: 7 days).")
+        alerts.append((":material/local_gas_station:", f"Diesel fell to **{m.min_diesel_days_of_cover:.1f} days of cover** in {m.month:%B %Y} (policy: 7 days)."))
     low_cu = sel[sel.copper_vs_target_pct < 95]
     if len(low_cu):
-        alerts.append(f"⛏️ Copper was more than 5% below budget in **{len(low_cu)} month(s)**: "
-                      + ", ".join(low_cu.month.dt.strftime("%b %Y")) + ".")
+        alerts.append((":material/construction:", f"Copper was more than 5% below budget in **{len(low_cu)} month(s)**: "
+                      + ", ".join(low_cu.month.dt.strftime("%b %Y")) + "."))
     late = sel[sel.shipments_on_time_pct < 82]
     if len(late):
-        alerts.append(f"🚛 On-time delivery dropped below 82% in **{len(late)} month(s)**.")
+        alerts.append((":material/local_shipping:", f"On-time delivery dropped below 82% in **{len(late)} month(s)**."))
     if sel.ebitda_margin_pct.iloc[-1] < sel.ebitda_margin_pct.iloc[0] - 5:
-        alerts.append(f"💰 EBITDA margin fell from **{sel.ebitda_margin_pct.iloc[0]:.0f}%** to **{sel.ebitda_margin_pct.iloc[-1]:.0f}%** over the period.")
-    for a in alerts or ["✅ No alerts for this period."]:
-        st.markdown(f"- {a}")
+        alerts.append((":material/payments:", f"EBITDA margin fell from **{sel.ebitda_margin_pct.iloc[0]:.0f}%** to **{sel.ebitda_margin_pct.iloc[-1]:.0f}%** over the period."))
+    if alerts:
+        for icon, message in alerts:
+            st.warning(message, icon=icon)
+    else:
+        st.success("No alerts for this period.", icon=":material/check_circle:")
 
 # ---------------------------------------------------------------- mining
 with mining:

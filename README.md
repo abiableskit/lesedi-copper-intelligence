@@ -1,11 +1,11 @@
-# ⛏️ Lesedi Copper: Operational Intelligence Platform
+# Lesedi Copper: Operational Intelligence Platform
 
 An end-to-end data platform and analytics suite for **Lesedi Copper**, a fictional open-pit copper mine near Ghanzi, Botswana.
 Data from five separate company systems is combined in one tested warehouse, then analysed across **mining, fuel, supply chain and finance**:
 from a truck's engine vibration to the company's profit margin. Each analysis moves from **descriptive** (what happened) to
 **predictive** (what will happen) to **prescriptive** (what to do).
 
-**▶ Live dashboard: [lesedi-copper.streamlit.app](https://lesedi-copper.streamlit.app)** (free hosting: if it has been idle, it takes about 30 seconds to wake up)
+**Live dashboard: [lesedi-copper.streamlit.app](https://lesedi-copper.streamlit.app)** (free hosting: if it has been idle, it takes about 30 seconds to wake up)
 
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue) ![dbt](https://img.shields.io/badge/dbt-DuckDB-FF694B) ![scikit-learn](https://img.shields.io/badge/ML-scikit--learn-F7931E) ![Streamlit](https://img.shields.io/badge/dashboard-Streamlit-FF4B4B)
 
@@ -17,14 +17,14 @@ from a truck's engine vibration to the company's profit margin. Each analysis mo
 
 ## The five modules
 
-| | Module | Business question | Read it |
-|---|---|---|---|
-| 🏗️ | **Enterprise data platform** | Can we trust one set of numbers across the whole company? | [`pipeline/`](pipeline) · [`warehouse/`](warehouse) |
-| ⛏️ | **Mining operations** | Are we hitting budget? Which trucks will break down next? | [Notebook](notebooks/01_mining_operations.ipynb) |
-| ⛽ | **Fuel & energy** | How efficiently do we use diesel, and how close did we come to running out? | [Notebook](notebooks/02_fuel_and_energy.ipynb) |
-| 🚛 | **Supply chain & logistics** | Is copper reaching Walvis Bay on time, and which transporters cause delays? | [Notebook](notebooks/03_supply_chain_logistics.ipynb) |
-| 💰 | **Finance** | What does a pound of copper cost, which risks matter, and what is the cash outlook? | [Notebook](notebooks/04_finance.ipynb) |
-| 🔧 | **Spare parts (market basket analysis)** | Which parts are needed together, which repair kits should stores pre-pack, and which slow parts must be stocked? | [Notebook](notebooks/05_spare_parts_basket_analysis.ipynb) |
+| Module | Business question | Read it |
+|---|---|---|
+| **Enterprise data platform** | Can we trust one set of numbers across the whole company? | [`pipeline/`](pipeline) · [`warehouse/`](warehouse) |
+| **Mining operations** | Are we hitting budget? Which trucks will break down next? | [Notebook](notebooks/01_mining_operations.ipynb) |
+| **Fuel & energy** | How efficiently do we use diesel, and how close did we come to running out? | [Notebook](notebooks/02_fuel_and_energy.ipynb) |
+| **Supply chain & logistics** | Is copper reaching Walvis Bay on time, and which transporters cause delays? | [Notebook](notebooks/03_supply_chain_logistics.ipynb) |
+| **Finance** | What does a pound of copper cost, which risks matter, and what is the cash outlook? | [Notebook](notebooks/04_finance.ipynb) |
+| **Spare parts (market basket analysis)** | Which parts are needed together, which repair kits should stores pre-pack, and which slow parts must be stocked? | [Notebook](notebooks/05_spare_parts_basket_analysis.ipynb) |
 
 ## Key findings
 

@@ -123,9 +123,9 @@ def run(targets: list[str], with_upstream: bool) -> None:
     names = topological_order(TASKS, targets) if with_upstream else targets
     for name in names:
         start = time.perf_counter()
-        log.info("▶ %s", name)
+        log.info("START %s", name)
         TASKS[name].fn()
-        log.info("✔ %s (%.1fs)", name, time.perf_counter() - start)
+        log.info("DONE  %s (%.1fs)", name, time.perf_counter() - start)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -139,7 +139,7 @@ def main(argv: list[str] | None = None) -> None:
         else:
             run([a.task], with_upstream=False)
     except Exception as exc:  # stop the run: downstream tasks must not use bad data
-        log.error("✘ run failed: %s", exc)
+        log.error("FAILED: %s", exc)
         sys.exit(1)
 
 

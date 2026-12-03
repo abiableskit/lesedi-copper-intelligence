@@ -41,7 +41,7 @@ INTRO = ("> *Lesedi Copper is a fictional open-pit copper mine near Ghanzi, Bots
 
 # ====================================================================== mining
 MINING = [
-    md("# ⛏️ Mining operations: production and predictive maintenance\n\n" + INTRO + "\n\n"
+    md("# Mining operations: production and predictive maintenance\n\n" + INTRO + "\n\n"
        "**Questions from the General Manager**\n"
        "1. Are we hitting our copper production budget, and if not, why?\n"
        "2. How reliable is our haul-truck fleet?\n"
@@ -195,7 +195,7 @@ re-run the model comparison as new data arrives (an ensemble of gradient boostin
 
 # ====================================================================== fuel
 FUEL = [
-    md("# ⛽ Fuel & energy: diesel supply, efficiency and risk\n\n" + INTRO + "\n\n"
+    md("# Fuel & energy: diesel supply, efficiency and risk\n\n" + INTRO + "\n\n"
        "Botswana imports all of its diesel, and a mine's haul fleet runs on it. Diesel is one of the largest controllable costs, "
        "and running out stops the mine. **Questions from the Supply Chain Manager:**\n"
        "1. How efficiently do we use diesel, and which trucks waste it?\n"
@@ -294,7 +294,7 @@ save(fig, "fuel_forecast");"""),
 
 # ====================================================================== logistics
 LOGISTICS = [
-    md("# 🚛 Supply chain & logistics: getting copper to Walvis Bay\n\n" + INTRO + "\n\n"
+    md("# Supply chain & logistics: getting copper to Walvis Bay\n\n" + INTRO + "\n\n"
        "Concentrate is trucked about 1,000 km from the mine along the **Trans-Kalahari corridor**, through the border at "
        "Mamuno / Trans-Kalahari, to the port of **Walvis Bay** in Namibia. Contracts promise arrival within **28 hours**. "
        "**Questions from the Logistics Manager:**\n"
@@ -365,7 +365,7 @@ for example through missed vessel cut-offs or demurrage.
 
 # ====================================================================== finance
 FINANCE = [
-    md("# 💰 Finance: unit costs, margins and risk\n\n" + INTRO + "\n\n"
+    md("# Finance: unit costs, margins and risk\n\n" + INTRO + "\n\n"
        "**Questions from the CFO:**\n"
        "1. What does it cost us to produce a pound of copper, and how is that changing?\n"
        "2. Which risks move our profit the most?\n"
@@ -476,7 +476,7 @@ display(Markdown(f'''**Findings**
 
 # ====================================================================== spare parts (market basket)
 PARTS = [
-    md("# 🔧 Maintenance spare parts: market basket analysis\n\n" + INTRO + "\n\n"
+    md("# Maintenance spare parts: market basket analysis\n\n" + INTRO + "\n\n"
        "When a haul truck breaks down, the fitter collects parts from stores. If one needed part is missing, the truck waits: "
        "for a second trip to stores, or for weeks if the part has to be ordered. **Questions from the Maintenance & Stores Manager:**\n"
        "1. Which spare parts are needed together on a repair? *(descriptive)*\n"
