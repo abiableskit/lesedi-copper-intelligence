@@ -34,8 +34,27 @@ def load(table: str) -> pd.DataFrame:
         con.close()
 
 
+def data_version() -> str:
+    """Fingerprint of everything that shapes the data: the simulator, the ingestion and the dbt models.
+    If any of them changes (e.g. after a git push), the warehouse is rebuilt instead of serving stale numbers."""
+    import hashlib
+    root = config.ROOT
+    wh = root / "warehouse"
+    files = [root / "sources" / "generate.py", root / "pipeline" / "ingest.py", wh / "dbt_project.yml",
+             *(f for d in ("models", "macros", "tests", "seeds") for f in sorted((wh / d).rglob("*")) if f.is_file())]
+    h = hashlib.sha256()
+    for f in files:
+        h.update(f.read_bytes())
+    return h.hexdigest()[:16]
+
+
+VERSION_FILE = config.DATA_DIR / ".data_version"
+
+
 def warehouse_ready() -> bool:
-    if not config.WAREHOUSE_PATH.exists():
+    if not config.WAREHOUSE_PATH.exists() or not VERSION_FILE.exists():
+        return False
+    if VERSION_FILE.read_text().strip() != data_version():
         return False
     try:
         con = duckdb.connect(str(config.WAREHOUSE_PATH), read_only=True)
@@ -55,9 +74,12 @@ def ensure_warehouse() -> None:
     this happen once per server, even if several people open the app at the same moment."""
     if warehouse_ready():
         return
+    import shutil
     from pipeline.run import task_generate, task_ingest, task_transform
+    shutil.rmtree(config.DATA_DIR, ignore_errors=True)   # start clean: stale or half-built data is never reused
     for step in (task_generate, task_ingest, task_transform):
         step()
+    VERSION_FILE.write_text(data_version())
 
 
 @st.cache_resource(show_spinner=False)
