@@ -26,12 +26,17 @@ COPPER, BLUE, RED, GREEN = "#b87333", "#1f5f8b", "#d9622b", "#2e8b57"
 
 
 @st.cache_data
-def load(table: str) -> pd.DataFrame:
+def _load(table: str, version: str) -> pd.DataFrame:
+    # `version` is part of the cache key, so results from an older build of the data are never reused
     con = duckdb.connect(str(config.WAREHOUSE_PATH), read_only=True)
     try:
         return con.execute(f"select * from {table}").df()
     finally:
         con.close()
+
+
+def load(table: str) -> pd.DataFrame:
+    return _load(table, data_version())
 
 
 def data_version() -> str:
@@ -68,7 +73,7 @@ def warehouse_ready() -> bool:
 
 
 @st.cache_resource(show_spinner=False)
-def ensure_warehouse() -> None:
+def ensure_warehouse(version: str) -> None:
     """On a fresh server (e.g. Streamlit Community Cloud) the data is not in the repo, so build it once:
     simulate the source systems, ingest them, and run dbt with all its data tests. cache_resource makes
     this happen once per server, even if several people open the app at the same moment."""
@@ -83,8 +88,8 @@ def ensure_warehouse() -> None:
 
 
 @st.cache_resource(show_spinner=False)
-def breakdown_model():
-    """Train the predictive-maintenance model once per server on every day whose 7-day outcome is known."""
+def breakdown_model(version: str):
+    """Train the predictive-maintenance model once per data version on every day whose 7-day outcome is known."""
     feats = load("mining.feat_truck_health_daily")
     known = feats[pd.to_datetime(feats["date"]) <= pd.to_datetime(feats["date"]).max() - pd.Timedelta(days=7)]
     known = known.dropna(subset=m.FEATURES).sort_values(["date", "truck_id"])
@@ -95,7 +100,7 @@ def breakdown_model():
 
 if not warehouse_ready():
     with st.spinner("First start: simulating the mine's systems and building the data warehouse (about 30 seconds)…"):
-        ensure_warehouse()
+        ensure_warehouse(data_version())
 
 kpi = load("enterprise.mart_enterprise_kpis_monthly")
 kpi["month"] = pd.to_datetime(kpi["month"])
@@ -178,7 +183,7 @@ with mining:
     feats = load("mining.feat_truck_health_daily")
     latest_day = feats["date"].max()
     latest = feats[feats["date"] == latest_day].dropna(subset=m.FEATURES).copy()
-    latest["breakdown_risk_7d"] = breakdown_model().predict_proba(latest[m.FEATURES])[:, 1]
+    latest["breakdown_risk_7d"] = breakdown_model(data_version()).predict_proba(latest[m.FEATURES])[:, 1]
     top = latest.sort_values("breakdown_risk_7d", ascending=False).head(8)
     top = top.assign(breakdown_risk_7d=(top["breakdown_risk_7d"] * 100).round(0).astype(int).astype(str) + "%")
     st.dataframe(top[["truck_id", "model", "age_years", "hours_since_service", "vibration_delta", "engine_temp_delta",
