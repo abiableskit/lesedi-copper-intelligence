@@ -1,3 +1,4 @@
+-- Monthly profit and loss: revenue minus the royalty and each department's costs, giving EBITDA and its margin.
 with costs as (
     select month,
            sum(amount_bwp)                                              as operating_costs_bwp,

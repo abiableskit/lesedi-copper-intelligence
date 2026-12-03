@@ -1,3 +1,4 @@
+-- One row per truck: the shared lookup every fleet table joins to.
 select
     truck_id,
     model,

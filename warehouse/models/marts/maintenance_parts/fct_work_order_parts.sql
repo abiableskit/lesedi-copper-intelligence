@@ -1,3 +1,4 @@
+-- Every part used on every job, joined to the catalogue for its cost and lead time.
 select
     p.*,
     c.description,

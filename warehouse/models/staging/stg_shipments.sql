@@ -1,3 +1,4 @@
+-- Staging: shipment timestamps as real timestamps. Some border times are missing (scanner offline) and stay null.
 select
     shipment_id,
     transporter,

@@ -1,3 +1,4 @@
+-- Staging: maintenance jobs, with truck IDs standardised to match the fleet system.
 select
     wo_id,
     upper(trim(truck_id))                  as truck_id,

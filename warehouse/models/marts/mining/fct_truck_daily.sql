@@ -1,3 +1,4 @@
+-- One row per truck per day: the cleaned telemetry joined to truck details, the base for fleet KPIs and ML features.
 select
     t.date,
     date_trunc('month', t.date)::date                            as month,

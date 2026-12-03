@@ -2,7 +2,7 @@
 
     streamlit run dashboard/app.py
 
-Reads the dbt marts from the warehouse built by `python -m pipeline.run all`. If there is no warehouse
+I built this for managers who will never open a notebook. Reads the dbt marts from the warehouse built by `python -m pipeline.run all`. If there is no warehouse
 (e.g. a fresh deployment on Streamlit Community Cloud), the app builds it on first start.
 """
 

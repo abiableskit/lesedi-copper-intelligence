@@ -1,3 +1,4 @@
+-- Monthly diesel use and efficiency (litres per tonne moved), and how low stock got.
 with daily as (
     select month,
            sum(dispensed_litres)     as litres_used,

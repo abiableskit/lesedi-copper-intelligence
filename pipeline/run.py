@@ -4,6 +4,7 @@
     python -m pipeline.run ingest       # or any single task (its upstream tasks are not re-run)
     python -m pipeline.run report
 
+I wrote this as a small version of what Airflow does, so the project needs no extra software.
 Tasks form a small dependency graph, like an Airflow DAG: each task declares what it
 depends on, runs in dependency order, is timed and logged, and the run stops at the
 first failure so nothing downstream uses bad data.
@@ -42,6 +43,7 @@ def topological_order(tasks: dict[str, Task], targets: list[str]) -> list[str]:
     order: list[str] = []
     visiting: set[str] = set()
 
+    # Depth-first: run a task's dependencies before the task itself, and stop if two tasks depend on each other.
     def visit(name: str) -> None:
         if name not in tasks:
             raise KeyError(f"unknown task: {name}")
@@ -78,6 +80,7 @@ def task_transform() -> None:
     file when it finishes and later tasks (notebooks, dashboard) can open it."""
     dbt = shutil.which("dbt") or str(Path(sys.executable).parent / "dbt")
     env = {**os.environ, "LESEDI_WAREHOUSE": str(config.WAREHOUSE_PATH)}
+    # `dbt build` runs every model and every data test; if any test fails, I stop the whole run here.
     proc = subprocess.run([dbt, "build", "--project-dir", str(config.DBT_DIR), "--profiles-dir", str(config.DBT_DIR),
                            "--quiet"], env=env)
     if proc.returncode != 0:
@@ -124,6 +127,7 @@ def run(targets: list[str], with_upstream: bool) -> None:
     for name in names:
         start = time.perf_counter()
         log.info("START %s", name)
+        # If a task raises an error, the run stops here, so nothing downstream ever uses bad data.
         TASKS[name].fn()
         log.info("DONE  %s (%.1fs)", name, time.perf_counter() - start)
 

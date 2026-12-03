@@ -1,3 +1,4 @@
+-- One row per calendar day, so every chart and join uses the same dates, including days with no activity.
 with bounds as (
     select min(date) as lo, max(date) as hi from {{ ref('stg_daily_production') }}
 )

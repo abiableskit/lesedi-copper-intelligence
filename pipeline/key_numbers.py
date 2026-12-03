@@ -3,7 +3,7 @@
     python -m pipeline.key_numbers              # print the figures (and save docs/key_numbers.json)
     python -m pipeline.key_numbers --check      # fail if README.md quotes a figure that no longer matches
 
-The notebooks compute their numbers live, but the README (and the portfolio site and CV) quote
+I added this after realising the numbers I quote in text can silently go out of date. The notebooks compute their numbers live, but the README (and the portfolio site and CV) quote
 them as text. Running this in CI after the full pipeline catches any drift.
 """
 

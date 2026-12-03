@@ -9,7 +9,8 @@ Two kinds of source, handled differently (as in a real platform):
 * **Snapshots**: the other systems export their full table each time, so the raw table
   is replaced.
 
-Raw tables keep the data as delivered (including duplicates); cleaning happens in dbt.
+I keep raw tables exactly as delivered (including duplicates) and do all the cleaning in dbt, so I can always
+go back to the original data and re-run the cleaning if I change a rule.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ TELEMETRY_COLUMNS = ["date", "truck_id", "status", "operating_hours", "engine_te
                      "oil_pressure_kpa", "fuel_litres", "loads", "tonnes_hauled"]
 
 # Physically possible ranges; anything outside is a sensor or export error.
+# I set these limits from what a haul truck can physically do, not from the data, so a bad sensor can't move them.
 VALID_RANGES = {
     "engine_temp_c": (40, 130),
     "vibration_mm_s": (0, 40),
@@ -63,6 +65,7 @@ class IngestReport:
     reasons: dict[str, int] = field(default_factory=dict)
 
 
+# A fingerprint of the file's contents: if the file is unchanged, I skip it instead of loading it twice.
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -102,6 +105,7 @@ def validate_telemetry(df: pd.DataFrame) -> tuple[pd.DataFrame, list[tuple[dict,
     for rec in df.to_dict("records"):
         reason = None
         d = parse_date(rec.get("date"))
+        # One month's export uses lowercase IDs like 'ht-07', so I standardise before checking.
         truck = str(rec.get("truck_id", "")).strip().upper()
         if d is None:
             reason = "unparseable date"
@@ -115,6 +119,7 @@ def validate_telemetry(df: pd.DataFrame) -> tuple[pd.DataFrame, list[tuple[dict,
                 if pd.notna(v) and not (lo <= float(v) <= hi):
                     reason = f"{col} out of range"
                     break
+        # I keep every rejected row with its reason instead of dropping it silently, so nothing disappears unnoticed.
         if reason:
             bad.append((rec, reason))
         else:
@@ -131,6 +136,8 @@ def load_telemetry(con: duckdb.DuckDBPyConnection, landing: Path, report: Ingest
             report.files_skipped += 1
             continue
         good, bad = validate_telemetry(pd.read_csv(path))
+        # One transaction per file: the rows, the quarantine entries and the manifest line are saved together or not
+        # at all, so a crash can never leave half a file loaded.
         con.execute("BEGIN TRANSACTION")
         try:
             # a changed file replaces what was loaded from it before
@@ -161,6 +168,7 @@ def load_snapshots(con: duckdb.DuckDBPyConnection, landing: Path, report: Ingest
     for table, rel in SNAPSHOTS.items():
         path = landing / rel
         literal = str(path).replace("'", "''")
+        # These systems send their whole table every time, so I replace the raw table instead of appending to it.
         con.execute(f"CREATE OR REPLACE TABLE raw.{table} AS SELECT * FROM read_csv_auto('{literal}', header = true)")
         report.snapshots[table] = con.execute(f"SELECT count(*) FROM raw.{table}").fetchone()[0]
     wo = landing / "maintenance" / "work_orders.json"

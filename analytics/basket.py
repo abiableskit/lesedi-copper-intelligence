@@ -1,6 +1,6 @@
 """Market basket analysis for maintenance spare parts.
 
-Each breakdown work order is a basket of parts. Association rules show which parts are
+I used the same method shops use for 'customers who bought X also bought Y'. Each breakdown work order is a basket of parts. Association rules show which parts are
 needed together; the prescriptive step turns strong rules into pre-packed repair kits.
 
 Metrics for a rule A -> B (A and B can be sets of parts):
@@ -33,6 +33,7 @@ def frequent_itemsets(baskets: list[frozenset], min_support: float, max_size: in
     current = list(frequent)
     for size in range(2, max_size + 1):
         items = sorted({i for s in current for i in s})
+        # Apriori shortcut: I only build a bigger set if every smaller part of it was already frequent, which saves a lot of counting.
         candidates = {frozenset(c) for c in combinations(items, size)
                       if all(frozenset(sub) in frequent for sub in combinations(c, size - 1))}
         if not candidates:
@@ -72,6 +73,7 @@ def recommend_kits(rules: pd.DataFrame, min_confidence: float = 0.6, min_lift: f
     A part joins the kit when the single-part rule trigger -> part is both confident (the part
     is usually needed) and has high lift (it is specific to this repair, not used everywhere).
     """
+    # High confidence = the part is usually needed; high lift = it's specific to this repair, not used on every job.
     strong = rules[(rules["items"] == 2) & (rules["confidence"] >= min_confidence) & (rules["lift"] >= min_lift)]
     kits: dict[str, list[str]] = {}
     for trigger, g in strong.groupby("antecedent"):

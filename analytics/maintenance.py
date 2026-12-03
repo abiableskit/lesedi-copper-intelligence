@@ -1,5 +1,8 @@
 """Predictive maintenance: estimate which trucks will break down in the next 7 days.
 
+I chose 7 days because it is long enough for the workshop to plan parts and labour, and short enough for
+the sensor warning signs to still be visible.
+
 Three models are compared with walk-forward cross-validation (ROC AUC): logistic regression,
 gradient boosting and a neural network (multi-layer perceptron).
 
@@ -20,12 +23,15 @@ from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
+# The *_delta features compare each truck with its own normal: a change from normal is a stronger warning
+# than the raw reading, because every truck runs a bit differently.
 FEATURES = [
     "age_years", "hours_since_service",
     "engine_temp_3d", "vibration_3d", "oil_pressure_3d", "fuel_per_hour_3d",
     "engine_temp_delta", "vibration_delta", "oil_pressure_delta", "fuel_per_hour_delta",
 ]
 LABEL = "breakdown_next_7d"
+# I split by date, not at random: the model must be judged on months it has never seen, as in real use.
 SPLIT_DATE = pd.Timestamp("2025-07-01")
 
 
@@ -48,7 +54,9 @@ def time_split(df: pd.DataFrame, split: pd.Timestamp = SPLIT_DATE) -> tuple[pd.D
 def make_models(seed: int = 0) -> dict:
     """The three candidate models: a simple baseline, a tree ensemble and a neural network."""
     return {
+        # The simple model every other model has to beat.
         "Logistic regression (baseline)": make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)),
+        # Usually the strongest method on tables of sensor numbers; learning_rate and max_leaf_nodes keep it from overfitting.
         "Gradient boosting": HistGradientBoostingClassifier(max_iter=300, learning_rate=0.05, max_leaf_nodes=15,
                                                             random_state=seed),
         # a multi-layer perceptron: two hidden layers learn non-linear patterns across the sensor signals
@@ -115,6 +123,7 @@ def roc_points(test: pd.DataFrame, scores: pd.Series) -> pd.DataFrame:
 def daily_alerts(test: pd.DataFrame, scores: pd.Series, per_day: int) -> pd.DataFrame:
     """Flag the `per_day` highest-risk trucks each day (what a maintenance planner can inspect)."""
     t = test.assign(score=scores)
+    # The workshop can only inspect a few extra trucks a day, so I rank trucks within each day and take the top few.
     t["rank"] = t.groupby("date")["score"].rank(ascending=False, method="first")
     return t[t["rank"] <= per_day]
 
@@ -131,6 +140,7 @@ def breakdowns_caught(test: pd.DataFrame, alerts: pd.DataFrame, min_warning_days
     events = events[events["breakdown_date"] < pd.to_datetime(test["date"]).max()]
     a = alerts.dropna(subset=["days_to_next_breakdown"]).copy()
     a["breakdown_date"] = pd.to_datetime(a["date"]) + pd.to_timedelta(a["days_to_next_breakdown"], unit="D")
+    # I only count an alert raised at least 2 days early: a same-day warning is too late to plan a repair.
     a = a[a["days_to_next_breakdown"].between(min_warning_days, 7)]
     caught = events.merge(a[["truck_id", "breakdown_date"]].drop_duplicates(), how="inner")
     precision = float(alerts[LABEL].mean()) if len(alerts) else 0.0
@@ -149,6 +159,7 @@ def savings_estimate(caught: int, breakdown_cost: float, planned_cost: float, br
     }
 
 
+# I use this to explain to engineers *why* the model flags a truck, not just that it does.
 def feature_importance(model_result_train: pd.DataFrame, test: pd.DataFrame, seed: int = 0) -> pd.Series:
     """Permutation importance of the gradient-boosting model (drop in ROC AUC when a feature is shuffled)."""
     from sklearn.inspection import permutation_importance

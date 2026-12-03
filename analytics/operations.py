@@ -14,6 +14,8 @@ from scipy import stats
 def safety_stock(daily_use_mean: float, daily_use_sd: float, lead_mean: float, lead_sd: float,
                  service_level: float = 0.99) -> float:
     """Safety stock when both demand and supplier lead time vary (standard inventory formula)."""
+    # z is how many standard deviations of cover I want: 99% service level means running out on about 1 cycle in 100.
+    # The square root combines two risks: using more diesel than usual, and the delivery taking longer than usual.
     z = stats.norm.ppf(service_level)
     return z * math.sqrt(lead_mean * daily_use_sd**2 + daily_use_mean**2 * lead_sd**2)
 
@@ -102,6 +104,7 @@ def simulate_copper_prices(last_price: float, annual_vol: float, months: int, n_
     """Monthly copper-price paths (geometric Brownian motion). Shape: (n_paths, months)."""
     rng = np.random.default_rng(seed)
     dt = 1 / 12
+    # Each month's price change is random; I simulate thousands of paths so finance sees a range, not one guess.
     shocks = rng.normal((annual_drift - annual_vol**2 / 2) * dt, annual_vol * math.sqrt(dt), (n_paths, months))
     return last_price * np.exp(np.cumsum(shocks, axis=1))
 

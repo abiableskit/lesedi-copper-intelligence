@@ -1,3 +1,4 @@
+-- Staging: the plant's monthly budget, turned from text months into real dates.
 select
     strptime(month, '%Y-%m')::date as month,
     ore_milled_target_t,

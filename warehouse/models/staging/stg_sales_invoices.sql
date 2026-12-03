@@ -1,3 +1,4 @@
+-- Staging: copper sales invoices with proper dates and a month column.
 select
     invoice_id,
     invoice_date::date                                 as invoice_date,

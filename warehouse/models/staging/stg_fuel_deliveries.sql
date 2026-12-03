@@ -1,3 +1,4 @@
+-- Staging: fuel deliveries with proper date types, and the lead time from order to delivery.
 select
     delivery_id,
     supplier,

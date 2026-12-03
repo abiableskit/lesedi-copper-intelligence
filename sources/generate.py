@@ -1,5 +1,9 @@
 """Simulate the source systems of Lesedi Copper, a fictional open-pit copper mine in Botswana.
 
+I wrote this simulator because no real mine publishes its truck sensors, maintenance, fuel, transport and
+finance data together. Simulating them lets me show the whole method end to end, and I say clearly
+everywhere that the data is simulated.
+
 Five systems export data in their own formats, just like a real mine:
 
   fleet/        Fleet management system: trucks + daily telemetry (monthly CSV files)
@@ -32,6 +36,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUT = ROOT / "data" / "landing"
+# A fixed seed means anyone who runs this gets exactly the same data, so my results can be reproduced.
 SEED = 2026
 START = date(2024, 1, 1)
 END = date(2025, 12, 31)
@@ -57,6 +62,7 @@ FUEL_SUPPLIERS = {  # name: (share of orders, normal lead days (lo, hi), price p
     "Fuel Supplier A": (0.6, (2, 4), 0.00),
     "Fuel Supplier B": (0.4, (1, 3), 0.18),
 }
+# I built in a supply disruption so the fuel analysis has a real stress test to find.
 SHORTAGE = (date(2025, 3, 10), date(2025, 4, 5))  # regional diesel supply disruption
 # regulated diesel price steps (BWP per litre, bulk)
 DIESEL_PRICE_STEPS = [(date(2024, 1, 1), 13.85), (date(2024, 6, 1), 14.40), (date(2025, 2, 1), 15.10), (date(2025, 9, 1), 14.75)]
@@ -66,6 +72,7 @@ DIESEL_PRICE_STEPS = [(date(2024, 1, 1), 13.85), (date(2024, 6, 1), 14.40), (dat
 TRANSPORTERS = {  # name: (volume share, rate BWP/t, breakdown prob, border paperwork delay prob)
     "Transporter A": (0.30, 1_020, 0.015, 0.04),
     "Transporter B": (0.25, 985, 0.020, 0.06),
+    # I made C the cheapest but least reliable, to test whether the analysis sees past the price.
     "Transporter C": (0.20, 935, 0.055, 0.18),
     "Transporter D": (0.15, 1_070, 0.008, 0.02),
     "Transporter E": (0.10, 990, 0.025, 0.07),
@@ -131,6 +138,7 @@ def simulate_fleet(rng: np.random.Generator, days: list[date], n_trucks: int):
             if countdown is None:
                 hazard = 0.0140 * (1 + 0.12 * age) * (1 + hours_since_service / 450)
                 if rng.random() < hazard:
+                    # I made one in five failures give no warning, so the model can't be perfect, like in real life.
                     sudden = rng.random() < 0.2  # some failures give no warning
                     lead = int(rng.integers(0, 2)) if sudden else int(rng.integers(5, 15))
                     countdown = lead
@@ -454,6 +462,7 @@ def assign_parts(seed: int, work_orders: pd.DataFrame) -> list[list[dict]]:
     return out
 
 # ---------------------------------------------------------------- data-quality problems
+# I add messy data on purpose: a pipeline is only worth something if it copes with the problems real exports have.
 def _add_quality_issues(rng, telemetry: pd.DataFrame) -> pd.DataFrame:
     tel = telemetry.copy()
     n = len(tel)

@@ -1,3 +1,4 @@
+-- One row per concentrate shipment, with transit and border times worked out in hours.
 select
     s.shipment_id,
     s.transporter,

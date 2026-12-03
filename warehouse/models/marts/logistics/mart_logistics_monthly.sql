@@ -1,3 +1,4 @@
+-- Monthly shipping totals and on-time rate for the logistics team.
 select
     month,
     count(*)                                       as shipments,
